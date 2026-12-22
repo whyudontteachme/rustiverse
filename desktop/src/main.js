@@ -296,6 +296,10 @@ custom skill with license and source attribution.`,
     errMainWindowMissing: "main window not found",
     errProfileDir: "failed to create the profile folder ({detail})",
     errOpenProfile: "failed to open the profile ({detail})",
+    errProxyWebview: "this profile's proxy could not start ({detail}). It was NOT opened directly — edit or clear its proxy route, then try again.",
+    errorEditRoute: "Edit route",
+    errorDismiss: "Dismiss",
+    proxySessionNote: "On Windows a proxied profile keeps its own separate login session: you sign in again inside it, and changing the proxy address means signing in again. Direct profiles are untouched.",
     errProfileNotFound: "profile not found",
     errProfileExists: `profile "{name}" already exists`,
     errNameEmpty: "profile name must not be empty",
@@ -579,6 +583,10 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     errMainWindowMissing: "jendela utama tidak ditemukan",
     errProfileDir: "gagal membuat folder profil ({detail})",
     errOpenProfile: "gagal membuka profil ({detail})",
+    errProxyWebview: "proxy profil ini gagal dimulai ({detail}). Profil TIDAK dibuka lewat koneksi langsung — ubah atau kosongkan rute proxynya, lalu coba lagi.",
+    errorEditRoute: "Edit rute",
+    errorDismiss: "Tutup",
+    proxySessionNote: "Di Windows profil ber-proxy punya sesi login terpisah: lo login lagi di dalamnya, dan mengganti alamat proxy berarti login lagi. Profil langsung tidak disentuh.",
     errProfileNotFound: "profil tidak ditemukan",
     errProfileExists: `profil "{name}" sudah ada`,
     errNameEmpty: "nama profil tidak boleh kosong",
@@ -649,6 +657,7 @@ const BACKEND_ERROR_KEYS = {
   main_window_missing: "errMainWindowMissing",
   profile_dir: "errProfileDir",
   open_profile_failed: "errOpenProfile",
+  proxy_webview_failed: "errProxyWebview",
   profile_not_found: "errProfileNotFound",
   profile_exists: "errProfileExists",
   name_empty: "errNameEmpty",
@@ -778,6 +787,7 @@ let supporterLimitHit = false; // modal dibuka karena kena batas akun
 // Pesan error/notice disimpan sebagai fungsi render, bukan teks jadi,
 // supaya toggle bahasa menerjemahkan ulang yang sedang tampil.
 let errorRender = null;
+let errorProfileId = null; // profil terkait error (tombol Edit rute)
 let skillErrorRender = null;
 let renameErrorRender = null;
 let routeErrorRender = null;
@@ -785,13 +795,26 @@ let supporterMessageRender = null; // { text, kind } modal supporter
 let noticeRender = null;
 
 function renderError() {
-  errorEl.textContent = errorRender ? errorRender() : "";
+  document.getElementById("error-text").textContent = errorRender ? errorRender() : "";
   errorEl.hidden = !errorRender;
+  const routeBtn = document.getElementById("error-route");
+  routeBtn.hidden = !(errorRender && errorProfileId);
+  routeBtn.textContent = t("errorEditRoute");
+  const closeBtn = document.getElementById("error-close");
+  closeBtn.title = t("errorDismiss");
+  closeBtn.setAttribute("aria-label", t("errorDismiss"));
 }
-function showError(render) {
+function showError(render, profileId = null) {
   errorRender = render;
+  errorProfileId = render ? profileId : null;
   renderError();
 }
+document.getElementById("error-close").addEventListener("click", () => showError(null));
+document.getElementById("error-route").addEventListener("click", () => {
+  const profile = profiles.find((p) => p.id === errorProfileId);
+  showError(null);
+  if (profile) openRouteDialog(profile, null);
+});
 function renderSkillError() {
   skillErrorEl.textContent = skillErrorRender ? skillErrorRender() : "";
   skillErrorEl.hidden = !skillErrorRender;
@@ -956,15 +979,17 @@ function row(profile) {
   nameRow.append(dot);
   main.append(avatar, body);
   main.addEventListener("click", async () => {
-    if (profile.active && !skillMode) return;
+    // Error lama selalu dibersihkan dulu — termasuk klik profil yang
+    // sudah aktif (dulu early-return membuat kotak error menempel).
     showError(null);
+    if (profile.active && !skillMode) return;
     try {
       // Profil aktif diklik dari halaman Skill = kembali ke profil itu
       // (webview yang sama, tanpa reload; dibuat bila belum ada, mis.
       // fallback setelah profil aktif dihapus dari halaman Skill).
       await invoke("open_profile", { id: profile.id });
     } catch (e) {
-      showError(() => backendErrorText(e));
+      showError(() => backendErrorText(e), profile.id);
     }
     refresh();
   });
@@ -1432,7 +1457,7 @@ async function openRoutePopup(url) {
   try {
     await invoke("open_profile_popup_url", { id: profile.id, url });
   } catch (e) {
-    showError(() => backendErrorText(e));
+    showError(() => backendErrorText(e), profile.id);
   }
   refresh();
 }
@@ -1741,6 +1766,16 @@ listen("skill-mode-changed", (event) => {
 
 // Deep link dari website / aktivasi profil dari Rust memperbarui sidebar.
 listen("profiles-changed", refresh);
+
+// Profil gagal dibuat ulang di latar (proxy berubah) / popup gagal:
+// tampilkan error yang sama dengan tombol Edit rute, UI tetap hidup.
+listen("profile-open-failed", (event) => {
+  const payload = event.payload || {};
+  if (typeof payload.error === "string" && payload.error) {
+    showError(() => backendErrorText(payload.error), payload.profile_id || null);
+  }
+  refresh();
+});
 
 // Tab popup profil aktif: Rust mengirim { profile_id, url, domain }
 // atau null. Bar hanya label + tombol tutup; webview popup-nya sendiri

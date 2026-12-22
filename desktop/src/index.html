@@ -64,7 +64,13 @@
       </form>
     </div>
 
-    <p id="error" class="error" role="alert" hidden></p>
+    <div id="error" class="error" role="alert" hidden>
+      <span id="error-text"></span>
+      <span class="error-actions">
+        <button id="error-route" type="button" hidden></button>
+        <button id="error-close" type="button" aria-label="Dismiss">✕</button>
+      </span>
+    </div>
 
     <div id="install-notice" class="install-notice" role="status" hidden>
       <p class="mono" id="install-notice-title" data-i18n="installCopiedTitle">Install command copied</p>
@@ -352,6 +358,7 @@
                placeholder="US" data-i18n-placeholder="proxyCountryPlaceholder">
       </div>
     </div>
+    <p class="dialog-note" data-i18n="proxySessionNote">On Windows a proxied profile keeps its own separate login session: you sign in again inside it, and changing the proxy address means signing in again. Direct profiles are untouched.</p>
     <p class="dialog-warn" data-i18n="proxyWarn">If this proxy dies, the profile fails to load with a clear error — it never silently falls back to a direct connection. Leave the field empty for “No VPN”.</p>
     <p id="route-error" class="error route-error" role="alert" hidden></p>
     <div class="dialog-actions route-actions">

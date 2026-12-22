@@ -358,6 +358,7 @@ button:focus-visible, input:focus-visible {
   outline-offset: 2px;
 }
 .error {
+  display: flex; gap: .5rem; align-items: flex-start; justify-content: space-between;
   background: var(--error-bg);
   color: var(--error-text);
   border-radius: var(--radius);
@@ -1094,3 +1095,11 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
   margin-top: .7rem; color: var(--modal-muted); font-size: .8rem;
 }
 .quick-empty { color: var(--modal-muted); padding: .8rem .4rem; margin: 0; }
+
+.error[hidden] { display: none; }
+.error-actions { display: inline-flex; gap: .35rem; flex: none; }
+.error-actions button {
+  border: 1px solid currentColor; background: transparent; color: inherit;
+  border-radius: .45rem; padding: .15rem .5rem; cursor: pointer; font: inherit;
+}
+.dialog-note { opacity: .85; }

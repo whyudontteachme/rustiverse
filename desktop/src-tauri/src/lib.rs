@@ -289,6 +289,81 @@ fn with_profile_proxy<R: tauri::Runtime>(
     Ok(builder.proxy_url(url))
 }
 
+/// Folder data WebView2 khusus profil ber-proxy di Windows.
+/// Akar bug v1.0.1: di WebView2 proxy diteruskan wry sebagai
+/// `--proxy-server` pada argumen browser *environment*, dan satu
+/// user-data folder hanya boleh dipakai satu environment dengan
+/// argumen yang sama selama prosesnya hidup. Semua profil dulu
+/// berbagi folder data bawaan, jadi profil ber-proxy pertama yang
+/// dibuat setelah profil langsung (atau sebaliknya) gagal dengan
+/// HRESULT 0x8007139F. Profil ber-proxy karena itu memakai folder
+/// environment sendiri; hash endpoint di nama folder membuat
+/// ganti proxy = environment baru (tanpa restart), dengan konsekuensi
+/// jujur sesi login profil ber-proxy terpisah dari sesi langsungnya
+/// dan berubah endpoint berarti login lagi. Profil langsung tidak
+/// disentuh: folder + profile_identifier lama, sesi terbawa.
+#[cfg(windows)]
+fn proxy_env_dir(store: &ProfileStore, profile: &Profile) -> Option<PathBuf> {
+    if profile.proxy_url.trim().is_empty() {
+        return None;
+    }
+    // FNV-1a atas endpoint ternormalisasi tanpa kredensial: cukup
+    // membedakan environment, bukan untuk keamanan.
+    let endpoint = validate_proxy_url(&profile.proxy_url)
+        .map(|url| {
+            format!(
+                "{}://{}:{}",
+                url.scheme(),
+                url.host_str().unwrap_or_default(),
+                url.port().unwrap_or_default()
+            )
+        })
+        .unwrap_or_else(|_| profile.proxy_url.clone());
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in endpoint.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Some(
+        store
+            .app_data
+            .join("profiles")
+            .join(&profile.id)
+            .join(format!("wv2-proxy-{hash:016x}")),
+    )
+}
+
+/// Pasang folder data per profil ke builder: Linux selalu folder
+/// profil sendiri (isolasi sesi), Windows hanya profil ber-proxy
+/// (environment WebView2 sendiri, lihat `proxy_env_dir`).
+fn with_profile_data_dir<R: tauri::Runtime>(
+    builder: WebviewBuilder<R>,
+    store: &ProfileStore,
+    profile: &Profile,
+) -> Result<WebviewBuilder<R>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let dir = store.app_data.join("profiles").join(&profile.id);
+        fs::create_dir_all(&dir).map_err(|e| err_code_detail("profile_dir", e))?;
+        Ok(builder.data_directory(dir))
+    }
+    #[cfg(windows)]
+    {
+        match proxy_env_dir(store, profile) {
+            Some(dir) => {
+                fs::create_dir_all(&dir).map_err(|e| err_code_detail("profile_dir", e))?;
+                Ok(builder.data_directory(dir))
+            }
+            None => Ok(builder),
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = store;
+        Ok(builder)
+    }
+}
+
 /// Validasi field teks pendek modal rute (label, negara):
 /// dipangkas, tanpa karakter kontrol, panjang dibatasi.
 fn validate_short_field(text: &str, max_chars: usize) -> Result<String, String> {
@@ -1042,12 +1117,18 @@ fn open_popup(
         {
             builder = builder.profile_identifier(profile_identifier(&profile.id));
         }
-        #[cfg(target_os = "linux")]
-        {
-            let dir = store.app_data.join("profiles").join(&profile.id);
-            let _ = fs::create_dir_all(&dir);
-            builder = builder.data_directory(dir);
-        }
+        builder = match with_profile_data_dir(builder, store, profile) {
+            Ok(builder) => builder,
+            Err(_) => {
+                app.state::<Popups>()
+                    .0
+                    .lock()
+                    .expect("kunci popup")
+                    .remove(&profile.id);
+                emit_popup_state(app);
+                return;
+            }
+        };
         // Popup memakai proxy yang sama dengan webview profilnya
         //, jadi callback OAuth / tes IP keluar
         // lewat jalur akun ini juga. Proxy tersimpan yang tidak valid
@@ -1186,7 +1267,14 @@ fn open_popup(
         // perantara unduhan ditutup lagi oleh handler itu.
         builder = with_download_handler(builder, app.clone(), Some(profile.id.clone()));
         let (position, size) = popup_rect(app);
-        if window.add_child(builder, position, size).is_err() {
+        if let Err(e) = window.add_child(builder, position, size) {
+            // Popup gagal dibuat (mis. environment proxy): jangan
+            // diam — frontend menampilkan error + jalan keluar rute,
+            // dan tidak ada webview setengah jadi yang tertinggal.
+            if let Some(webview) = app.get_webview(&label) {
+                let _ = webview.close();
+            }
+            emit_profile_open_failed(app, &profile.id, &err_code_detail("open_profile_failed", e));
             app.state::<Popups>()
                 .0
                 .lock()
@@ -1241,12 +1329,7 @@ fn ensure_profile_webview(
         {
             builder = builder.profile_identifier(profile_identifier(&profile.id));
         }
-        #[cfg(target_os = "linux")]
-        {
-            let dir = store.app_data.join("profiles").join(&profile.id);
-            fs::create_dir_all(&dir).map_err(|e| err_code_detail("profile_dir", e))?;
-            builder = builder.data_directory(dir);
-        }
+        builder = with_profile_data_dir(builder, store, profile)?;
 
         // window.open / target=_blank (mis. connect connector/MCP)
         // membuka tab popup di dalam profil ini: lapisan webview di
@@ -1304,9 +1387,19 @@ fn ensure_profile_webview(
         // diam-diam membuka muse.ai lewat koneksi langsung.
         builder = with_profile_proxy(builder, profile)?;
 
-        window
-            .add_child(builder, position, size)
-            .map_err(|e| err_code_detail("open_profile_failed", e))?;
+        if let Err(e) = window.add_child(builder, position, size) {
+            // Webview setengah jadi tidak boleh tertinggal menutupi
+            // area konten dan menelan klik: tutup labelnya bila ada.
+            if let Some(webview) = app.get_webview(&label) {
+                let _ = webview.close();
+            }
+            let code = if profile.proxy_url.trim().is_empty() {
+                "open_profile_failed"
+            } else {
+                "proxy_webview_failed"
+            };
+            return Err(err_code_detail(code, e));
+        }
     }
     Ok(())
 }
@@ -1340,6 +1433,45 @@ fn place_webview(
     }
 }
 
+/// Kabari frontend satu profil gagal dibuka/dibuat ulang supaya
+/// kotak error tampil dengan tombol jalan keluar (edit rute),
+/// bukan kegagalan diam di thread latar.
+fn emit_profile_open_failed(app: &AppHandle, profile_id: &str, error: &str) {
+    let _ = app.emit(
+        "profile-open-failed",
+        serde_json::json!({ "profile_id": profile_id, "error": error }),
+    );
+}
+
+/// Pulihkan UI setelah profil gagal dibuka: profil aktif sebelumnya
+/// ditampilkan lagi + fokus, overlay tidak ditinggal menyala, popup
+/// state disegarkan. Kegagalan satu profil tidak boleh mengunci
+/// klik profil lain / area browser.
+fn recover_after_open_failure(app: &AppHandle, store: &ProfileStore, failed_id: &str) {
+    if let Some(webview) = app.get_webview(&webview_label(failed_id)) {
+        let _ = webview.hide();
+    }
+    if let Some(webview) = app.get_webview(&popup_label(failed_id)) {
+        let _ = webview.hide();
+    }
+    if !skill_mode(app) && !overlay_mode(app) {
+        if let Some(active) = active_id(app).filter(|id| id != failed_id) {
+            if let Some(webview) = app.get_webview(&webview_label(&active)) {
+                let (position, size) = content_rect(app);
+                place_webview(app, &webview, position, size);
+                let _ = webview.show();
+                let _ = webview.set_focus();
+            }
+            if let Some(webview) = app.get_webview(&popup_label(&active)) {
+                let _ = webview.show();
+            }
+        }
+    }
+    let _ = store;
+    emit_popup_state(app);
+    notify_profiles_changed(app);
+}
+
 /// Aktifkan satu profil di area konten jendela utama: buat webview
 /// anaknya bila belum ada, sembunyikan webview profil lain tanpa
 /// menghancurkannya (keep-alive, tidak reload).
@@ -1353,7 +1485,10 @@ fn activate_profile(
         .ok_or_else(|| err_code("main_window_missing"))?;
     let label = webview_label(&profile.id);
     let (position, size) = content_rect(app);
-    ensure_profile_webview(app, store, profile)?;
+    if let Err(e) = ensure_profile_webview(app, store, profile) {
+        recover_after_open_failure(app, store, &profile.id);
+        return Err(e);
+    }
 
     // Mengaktifkan profil selalu keluar dari halaman Katalog Skill
     // (klik profil, deep link, profil baru, fallback hapus, install).
@@ -1625,20 +1760,26 @@ fn recreate_profile_webview(app: &AppHandle, profile_id: &str) {
         let Some(profile) = store.snapshot().into_iter().find(|p| p.id == profile_id) else {
             return;
         };
-        if ensure_profile_webview(&app, &store, &profile).is_ok() {
-            if let Some(webview) = app.get_webview(&webview_label(&profile.id)) {
-                let (position, size) = content_rect(&app);
-                let _ = webview.set_position(position);
-                let _ = webview.set_size(size);
-                if active_id(&app).as_deref() == Some(profile.id.as_str())
-                    && !skill_mode(&app)
-                    && !overlay_mode(&app)
-                {
-                    let _ = webview.show();
-                    let _ = webview.set_focus();
-                } else {
-                    let _ = webview.hide();
+        match ensure_profile_webview(&app, &store, &profile) {
+            Ok(()) => {
+                if let Some(webview) = app.get_webview(&webview_label(&profile.id)) {
+                    let (position, size) = content_rect(&app);
+                    let _ = webview.set_position(position);
+                    let _ = webview.set_size(size);
+                    if active_id(&app).as_deref() == Some(profile.id.as_str())
+                        && !skill_mode(&app)
+                        && !overlay_mode(&app)
+                    {
+                        let _ = webview.show();
+                        let _ = webview.set_focus();
+                    } else {
+                        let _ = webview.hide();
+                    }
                 }
+            }
+            Err(e) => {
+                recover_after_open_failure(&app, &store, &profile.id);
+                emit_profile_open_failed(&app, &profile.id, &e);
             }
         }
         emit_popup_state(&app);
@@ -2003,6 +2144,15 @@ async fn delete_profile(
         .remove_profile(profile_identifier(&profile.id))
         .await
         .map_err(|e| err_code_detail("session_delete_failed", e));
+    // Folder environment proxy Windows profil ini ikut dibersihkan
+    // (best effort: WebView2 bisa masih melepas file sesaat).
+    #[cfg(windows)]
+    {
+        let dir = store.app_data.join("profiles").join(&profile.id);
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
     #[cfg(target_os = "linux")]
     let session_result = {
         let dir = store.app_data.join("profiles").join(&profile.id);

@@ -88,12 +88,10 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     private boolean popupArmed; // sudah mengunjungi host selain muse.ai
     private boolean popupFromMain; // dibuka dari link eksternal main-frame
     private WebViewPool.Entry popupOwnerEntry; // profil pemilik popup
-    // Pelacak unduhan popup: URL awal popup dari link
-    // eksternal + apakah halamannya sudah selesai dimuat. Link unduhan
-    // dari chat dialihkan ke popup dulu; bila popup itu langsung
-    // mengunduh sebelum halamannya termuat, popup kosongnya ditutup
-    // setelah unduhan ter-enqueue/tersimpan, chat tetap utuh.
-    private String popupInitialUrl;
+    // Pelacak unduhan popup: apakah halamannya sudah selesai
+    // dimuat. Link unduhan dari chat dialihkan ke popup dulu; bila
+    // popup itu langsung mengunduh sebelum halamannya termuat,
+    // popup kosongnya ditutup setelah unduhan ter-enqueue/tersimpan.
     private boolean popupPageFinished;
     private ValueCallback<Uri[]> filePathCallback;
 
@@ -356,7 +354,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         WebView popup = createPopupWebView(entry, true);
         String host = Uri.parse(url).getHost();
         popupArmed = !WebViewPool.isMuseHost(host);
-        popupInitialUrl = url;
         popupPageFinished = false;
         if (host != null) popupDomain.setText(host);
         popup.loadUrl(url);
@@ -781,7 +778,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         if (e != entry) return; // profil tersembunyi: telan
         WebView popup = createPopupWebView(e, true);
         popupArmed = true; // host tujuan bukan muse.ai
-        popupInitialUrl = url;
         popupPageFinished = false;
         String host = Uri.parse(url).getHost();
         if (host != null) popupDomain.setText(host);
@@ -794,7 +790,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         popupProfileId = e.profileId;
         popupOwnerEntry = e;
         popupFromMain = fromMain;
-        popupInitialUrl = null;
         popupPageFinished = false;
         WebView popup = new WebView(this);
         if (MainActivity.multiProfileSupported()) {
@@ -915,12 +910,12 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         popup.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
             if (popup != popupWebView || e != entry || !popupVisible()) return;
             // Popup bekas pengalihan link unduhan: halamannya belum
-            // termuat dan unduhan ini tujuan awalnya, jadi popup
-            // kosong ditutup setelah unduhan ter-enqueue/tersimpan.
-            // Popup yang halamannya sudah termuat tidak ditutup.
-            boolean closeAfter = !popupPageFinished
-                    && (popupFromMain
-                            || (url != null && url.equals(popupInitialUrl)));
+            // pernah termuat, jadi popup kosong ditutup setelah
+            // unduhan ter-enqueue/tersimpan. Berlaku juga untuk
+            // window.open(url file) yang URL awalnya tidak diketahui
+            // onCreateWindow. Popup yang halamannya sudah termuat
+            // (demo/OAuth) tidak ditutup.
+            boolean closeAfter = !popupPageFinished;
             Downloads.start(this, popup, e.webViewProfileName, url,
                     userAgent, contentDisposition, mimeType, contentLength,
                     closeAfter ? () -> {
@@ -947,7 +942,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             popupProfileId = null;
             popupOwnerEntry = null;
             popupFromMain = false;
-            popupInitialUrl = null;
             popupPageFinished = false;
             CookieManager.getInstance().flush();
         }

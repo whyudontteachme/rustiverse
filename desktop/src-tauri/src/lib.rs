@@ -80,6 +80,15 @@ const TOOLBAR_HEIGHT: f64 = 48.0;
 const POPUP_BAR_HEIGHT: f64 = 40.0;
 /// Host penanda window.close() dari halaman popup (lihat open_popup).
 const POPUP_CLOSE_HOST: &str = "popup-close.rustiverse.invalid";
+/// Host penanda window.open() dari halaman profil/popup: script
+/// `popup_open.js` mengembalikan objek jendela palsu ke halaman lalu
+/// meneruskan URL tujuan lewat navigasi ke host ini, yang dicegat
+/// on_navigation. Tanpa ini window.open bawaan mengembalikan null
+/// (handler menjawab Deny) dan halaman connect connector muse.ai
+/// menyimpulkan popup diblokir ("Please allow pop-ups").
+const POPUP_OPEN_HOST: &str = "popup-open.rustiverse.invalid";
+/// Script pencegat window.open, dipasang di webview profil + popup.
+const POPUP_OPEN_SCRIPT: &str = include_str!("popup_open.js");
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Profile {
@@ -413,6 +422,69 @@ struct PopupState {
     /// unduhan dimulai; popup yang halamannya sudah termuat
     /// (demo/OAuth) tidak ditutup saat unduhan dari dalamnya.
     loaded: bool,
+    /// Token objek jendela palsu (popup_open.js) yang membuka popup
+    /// ini, bila dibuka lewat window.open. Dipakai menolak
+    /// location/close dari jendela palsu lama yang tab-nya sudah
+    /// diganti pemilik lain, dan menyinkronkan popup.closed /
+    /// popup.location.href ke halaman pembuka.
+    open_token: Option<String>,
+}
+
+/// Permintaan dari script popup_open.js lewat host penanda.
+enum PopupMarker {
+    Open {
+        url: tauri::Url,
+        token: String,
+        /// True untuk penerusan pertama satu jendela palsu (boleh
+        /// mengganti tab yang ada); false untuk location berikutnya
+        /// (hanya boleh bila token masih pemilik tab).
+        first: bool,
+    },
+    Close {
+        token: Option<String>,
+    },
+}
+
+/// Parse navigasi host penanda popup. Hanya https ke host penanda
+/// persis, token alfanumerik terbatas, URL tujuan http(s) — query
+/// callback (code/state) di dalam parameter `u` diteruskan utuh.
+fn parse_popup_marker(url: &tauri::Url) -> Option<PopupMarker> {
+    if url.scheme() != "https" {
+        return None;
+    }
+    let host = url.host_str()?;
+    if host != POPUP_OPEN_HOST && host != POPUP_CLOSE_HOST {
+        return None;
+    }
+    let mut token: Option<String> = None;
+    let mut first = false;
+    let mut target: Option<String> = None;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "t" => token = Some(value.into_owned()),
+            "f" => first = value == "1",
+            "u" => target = Some(value.into_owned()),
+            _ => {}
+        }
+    }
+    if let Some(token) = &token {
+        if token.is_empty() || token.len() > 64 || !token.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return None;
+        }
+    }
+    if host == POPUP_CLOSE_HOST {
+        return Some(PopupMarker::Close { token });
+    }
+    let target: tauri::Url = target?.parse().ok()?;
+    if !matches!(target.scheme(), "http" | "https") {
+        return None;
+    }
+    Some(PopupMarker::Open {
+        url: target,
+        token: token?,
+        first,
+    })
 }
 
 /// Host muse.ai atau subdomainnya: satu-satunya host yang boleh
@@ -458,16 +530,36 @@ fn emit_popup_state(app: &AppHandle) {
     let _ = app.emit("popup-changed", payload);
 }
 
+/// Sinkronkan keadaan tab popup ke objek jendela palsu di halaman
+/// pembuka (popup_open.js): "closed" supaya polling popup.closed
+/// akhir OAuth berhenti, "navigated" supaya popup.location.href
+/// akurat. Eval satu arah, tanpa IPC/capability ke halaman itu.
+fn sync_fake_popup(app: &AppHandle, profile_id: &str, action: &str, token: &str, url: &str) {
+    if let Some(webview) = app.get_webview(&webview_label(profile_id)) {
+        let script = format!(
+            "window.__rustiversePopupSync&&window.__rustiversePopupSync({},{},{})",
+            serde_json::to_string(action).unwrap_or_else(|_| "\"\"".to_string()),
+            serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string()),
+            serde_json::to_string(url).unwrap_or_else(|_| "\"\"".to_string()),
+        );
+        let _ = webview.eval(&script);
+    }
+}
+
 /// Tutup tab popup satu profil: hancurkan webview popup-nya saja,
 /// halaman Muse di belakang tidak disentuh/reload.
 fn close_popup_for(app: &AppHandle, profile_id: &str) {
-    app.state::<Popups>()
+    let removed = app
+        .state::<Popups>()
         .0
         .lock()
         .expect("kunci popup")
         .remove(profile_id);
     if let Some(webview) = app.get_webview(&popup_label(profile_id)) {
         let _ = webview.close();
+    }
+    if let Some(token) = removed.and_then(|state| state.open_token) {
+        sync_fake_popup(app, profile_id, "closed", &token, "");
     }
     emit_popup_state(app);
 }
@@ -1072,6 +1164,94 @@ fn reposition_profile_webviews(app: &AppHandle) {
     }
 }
 
+/// Tangani navigasi host penanda dari popup_open.js. Mengembalikan
+/// true bila URL adalah penanda (navigasi aslinya harus dibatalkan
+/// pemanggil). State tab direservasi sinkron di sini supaya
+/// penerusan location berikutnya dari jendela palsu yang sama tidak
+/// kalah balapan dengan thread pembuat webview; pembuatan webview
+/// sendiri tetap di thread terpisah (deadlock Windows).
+/// `preserve_from_main`: true dari dalam popup (bersarang), false
+/// dari halaman profil (window.open connect, bukan link main-frame).
+fn handle_popup_marker(
+    app: &AppHandle,
+    profile: &Profile,
+    url: &tauri::Url,
+    preserve_from_main: bool,
+) -> bool {
+    let Some(marker) = parse_popup_marker(url) else {
+        return false;
+    };
+    match marker {
+        PopupMarker::Close { token } => {
+            let allowed = {
+                let popups_state = app.state::<Popups>();
+                let popups = popups_state.0.lock().expect("kunci popup");
+                match (&token, popups.get(&profile.id)) {
+                    // window.close() halaman popup sendiri: tanpa token.
+                    (None, _) => true,
+                    (Some(token), Some(state)) => state.open_token.as_ref() == Some(token),
+                    (Some(_), None) => false,
+                }
+            };
+            if allowed {
+                let app = app.clone();
+                let profile_id = profile.id.clone();
+                std::thread::spawn(move || close_popup_for(&app, &profile_id));
+            }
+        }
+        PopupMarker::Open {
+            url: target,
+            token,
+            first,
+        } => {
+            let (allowed, from_main, replaced_token) = {
+                let popups_state = app.state::<Popups>();
+                let mut popups = popups_state.0.lock().expect("kunci popup");
+                let previous = popups.get(&profile.id);
+                let owner = previous
+                    .is_some_and(|state| state.open_token.as_deref() == Some(token.as_str()));
+                if !first && !owner {
+                    // Jendela palsu lama / tab sudah ditutup manual:
+                    // location berikutnya tidak membuka tab baru.
+                    (false, false, None)
+                } else {
+                    let from_main = preserve_from_main
+                        && previous.map(|state| state.from_main).unwrap_or(false);
+                    let armed = !is_muse_host(&target)
+                        || previous.is_some_and(|state| state.armed && owner);
+                    let replaced = previous
+                        .and_then(|state| state.open_token.clone())
+                        .filter(|old| old != &token);
+                    popups.insert(
+                        profile.id.clone(),
+                        PopupState {
+                            url: target.to_string(),
+                            armed,
+                            from_main,
+                            initial_url: target.to_string(),
+                            loaded: false,
+                            open_token: Some(token.clone()),
+                        },
+                    );
+                    (true, from_main, replaced)
+                }
+            };
+            if allowed {
+                if let Some(old_token) = replaced_token {
+                    sync_fake_popup(app, &profile.id, "closed", &old_token, "");
+                }
+                let app = app.clone();
+                let profile = profile.clone();
+                std::thread::spawn(move || {
+                    let store = app.state::<ProfileStore>();
+                    open_popup_token(&app, &store, &profile, target, from_main, Some(token));
+                });
+            }
+        }
+    }
+    true
+}
+
 /// Buka (atau arahkan ulang) tab popup profil ini ke `url`. Webview popup
 /// memakai profile_identifier/data_directory yang sama persis dengan
 /// webview profilnya, jadi cookie/sesi OAuth menempel ke akun yang benar.
@@ -1084,14 +1264,35 @@ fn open_popup(
     url: tauri::Url,
     from_main: bool,
 ) {
+    open_popup_token(app, store, profile, url, from_main, None);
+}
+
+fn open_popup_token(
+    app: &AppHandle,
+    store: &ProfileStore,
+    profile: &Profile,
+    url: tauri::Url,
+    from_main: bool,
+    open_token: Option<String>,
+) {
     if !matches!(url.scheme(), "http" | "https") {
         return;
     }
     let label = popup_label(&profile.id);
-    {
+    let replaced_token = {
         let popups_state = app.state::<Popups>();
         let mut popups = popups_state.0.lock().expect("kunci popup");
-        let armed = !is_muse_host(&url);
+        // Armed dipertahankan bila token sama (jendela palsu yang
+        // sama mengarahkan tab-nya balik ke muse.ai adalah callback,
+        // tab harus tetap bisa tutup otomatis setelah termuat).
+        let previous = popups.get(&profile.id);
+        let armed = !is_muse_host(&url)
+            || previous.is_some_and(|state| {
+                state.armed && state.open_token.is_some() && state.open_token == open_token
+            });
+        let replaced = previous
+            .and_then(|state| state.open_token.clone())
+            .filter(|old| Some(old) != open_token.as_ref());
         // State selalu diganti utuh: popup bersarang yang mengganti
         // isi tab juga mereset initial_url/loaded, jadi keputusan
         // tutup-otomatis unduhan menilai popup yang sekarang.
@@ -1103,8 +1304,13 @@ fn open_popup(
                 from_main,
                 initial_url: url.to_string(),
                 loaded: false,
+                open_token,
             },
         );
+        replaced
+    };
+    if let Some(old_token) = replaced_token {
+        sync_fake_popup(app, &profile.id, "closed", &old_token, "");
     }
     if let Some(webview) = app.get_webview(&label) {
         let _ = webview.navigate(url);
@@ -1146,19 +1352,20 @@ fn open_popup(
                 return;
             }
         };
-        // window.close() dari halaman (umum di akhir alur OAuth) tidak
-        // menutup webview anak Tauri secara bawaan; arahkan ke host
-        // penanda yang dicegat on_navigation untuk menutup tab ini.
+        // window.open bersarang di halaman popup juga lewat objek
+        // jendela palsu (popup_open.js); window.close() dari halaman
+        // (umum di akhir alur OAuth) tidak menutup webview anak Tauri
+        // secara bawaan, jadi diarahkan ke host penanda yang dicegat
+        // on_navigation untuk menutup tab ini.
         builder = builder.initialization_script(format!(
-            "window.close = function() {{ location.assign('https://{POPUP_CLOSE_HOST}/'); }};"
+            "{POPUP_OPEN_SCRIPT}\nwindow.close = function() {{ location.assign('https://{POPUP_CLOSE_HOST}/'); }};"
         ));
         let app_nav = app.clone();
-        let profile_nav = profile.id.clone();
+        let profile_nav = profile.clone();
         builder = builder.on_navigation(move |url| {
-            if url.host_str() == Some(POPUP_CLOSE_HOST) {
-                let app = app_nav.clone();
-                let profile_id = profile_nav.clone();
-                std::thread::spawn(move || close_popup_for(&app, &profile_id));
+            // Penanda window.open/close dari script: popup bersarang
+            // mengganti isi tab yang sama, from_main dipertahankan.
+            if handle_popup_marker(&app_nav, &profile_nav, url, true) {
                 return false;
             }
             // Popup dari navigasi main-frame (link eksternal/redirect
@@ -1172,13 +1379,13 @@ fn open_popup(
                     let popups_state = app_nav.state::<Popups>();
                     let popups = popups_state.0.lock().expect("kunci popup");
                     popups
-                        .get(&profile_nav)
+                        .get(&profile_nav.id)
                         .map(|state| state.from_main && state.armed)
                         .unwrap_or(false)
                 };
                 if divert {
                     let app = app_nav.clone();
-                    let profile_id = profile_nav.clone();
+                    let profile_id = profile_nav.id.clone();
                     let target = url.clone();
                     std::thread::spawn(move || {
                         if let Some(webview) = app.get_webview(&webview_label(&profile_id)) {
@@ -1197,6 +1404,12 @@ fn open_popup(
         let app_nested = app.clone();
         let profile_nested = profile.clone();
         builder = builder.on_new_window(move |url, _features| {
+            // Anchor target=_blank / window.open yang lolos script:
+            // penanda ditangani sebagai penanda, URL http(s) lain
+            // mengganti isi tab yang sama.
+            if handle_popup_marker(&app_nested, &profile_nested, &url, true) {
+                return tauri::webview::NewWindowResponse::Deny;
+            }
             if matches!(url.scheme(), "http" | "https") {
                 let app = app_nested.clone();
                 let profile = profile_nested.clone();
@@ -1224,29 +1437,33 @@ fn open_popup(
                 return;
             }
             let url = payload.url().clone();
-            let (close, reload_main) = {
+            let (close, reload_main, open_token) = {
                 let popups_state = app_load.state::<Popups>();
                 let mut popups = popups_state.0.lock().expect("kunci popup");
                 match popups.get_mut(&profile_load) {
                     Some(state) => {
                         state.url = url.to_string();
                         state.loaded = true;
+                        let token = state.open_token.clone();
                         if !is_muse_host(&url) {
                             state.armed = true;
-                            (false, false)
+                            (false, false, token)
                         } else if state.armed && state.from_main {
                             // Callback terlanjur termuat di popup
                             // (redirect yang lolos on_navigation):
                             // tutup popup dan muat ulang halaman
                             // utama supaya sesi hasil login terbaca.
-                            (true, true)
+                            (true, true, token)
                         } else {
-                            (state.armed, false)
+                            (state.armed, false, token)
                         }
                     }
-                    None => (false, false),
+                    None => (false, false, None),
                 }
             };
+            if let Some(token) = &open_token {
+                sync_fake_popup(&app_load, &profile_load, "navigated", token, url.as_str());
+            }
             if close {
                 let app = app_load.clone();
                 let profile_id = profile_load.clone();
@@ -1275,11 +1492,15 @@ fn open_popup(
                 let _ = webview.close();
             }
             emit_profile_open_failed(app, &profile.id, &err_code_detail("open_profile_failed", e));
-            app.state::<Popups>()
+            let removed = app
+                .state::<Popups>()
                 .0
                 .lock()
                 .expect("kunci popup")
                 .remove(&profile.id);
+            if let Some(token) = removed.and_then(|state| state.open_token) {
+                sync_fake_popup(app, &profile.id, "closed", &token, "");
+            }
             emit_popup_state(app);
             return;
         }
@@ -1331,13 +1552,24 @@ fn ensure_profile_webview(
         }
         builder = with_profile_data_dir(builder, store, profile)?;
 
-        // window.open / target=_blank (mis. connect connector/MCP)
-        // membuka tab popup di dalam profil ini: lapisan webview di
-        // atas halaman Muse dengan sesi yang sama, tanpa jendela OS
-        // baru dan tanpa menimpa halaman Muse di belakangnya.
+        // window.open (mis. connect connector/MCP) dicegat script
+        // popup_open.js: halaman menerima objek jendela palsu yang
+        // tidak null, URL tujuannya diteruskan lewat host penanda
+        // ke tab popup profil ini. Tanpa script itu jawaban Deny di
+        // bawah membuat window.open mengembalikan null dan muse.ai
+        // menampilkan "Please allow pop-ups and try again".
+        builder = builder.initialization_script(POPUP_OPEN_SCRIPT);
+
+        // target=_blank / window.open yang lolos script membuka tab
+        // popup di dalam profil ini: lapisan webview di atas halaman
+        // Muse dengan sesi yang sama, tanpa jendela OS baru dan
+        // tanpa menimpa halaman Muse di belakangnya.
         let app_for_popup = app.clone();
         let profile_for_popup = profile.clone();
         builder = builder.on_new_window(move |url, _features| {
+            if handle_popup_marker(&app_for_popup, &profile_for_popup, &url, false) {
+                return tauri::webview::NewWindowResponse::Deny;
+            }
             if matches!(url.scheme(), "http" | "https") {
                 let app = app_for_popup.clone();
                 let profile = profile_for_popup.clone();
@@ -1359,6 +1591,12 @@ fn ensure_profile_webview(
         let app_for_nav = app.clone();
         let profile_for_nav = profile.clone();
         builder = builder.on_navigation(move |url| {
+            // Penanda window.open/close dari popup_open.js: buka/tutup
+            // tab popup profil ini, navigasi penandanya dibatalkan
+            // supaya halaman Muse tidak berpindah.
+            if handle_popup_marker(&app_for_nav, &profile_for_nav, url, false) {
+                return false;
+            }
             if url.as_str() == "about:blank" {
                 return true;
             }
@@ -2600,6 +2838,67 @@ mod tests {
         assert!(rustiverse_core::can_add_profile(7, 1));
         assert!(!rustiverse_core::can_add_profile(8, 1));
         assert!(rustiverse_core::can_add_profile(100, 2));
+    }
+
+    #[test]
+    fn popup_marker_open_preserves_callback_query() {
+        // URL tujuan ter-encode di parameter u; query code/state
+        // callback harus kembali utuh persis.
+        let marker: tauri::Url = "https://popup-open.rustiverse.invalid/?t=rvabc123&f=1&u=https%3A%2F%2Faccounts.google.com%2Fo%2Foauth2%2Fauth%3Fcode%3Da%2520b%26state%3Dx%252By"
+            .parse()
+            .unwrap();
+        match parse_popup_marker(&marker) {
+            Some(PopupMarker::Open { url, token, first }) => {
+                assert_eq!(
+                    url.as_str(),
+                    "https://accounts.google.com/o/oauth2/auth?code=a%20b&state=x%2By"
+                );
+                assert_eq!(token, "rvabc123");
+                assert!(first);
+            }
+            _ => panic!("penanda open harus terbaca"),
+        }
+        let marker: tauri::Url =
+            "https://popup-open.rustiverse.invalid/?t=rvabc123&f=0&u=https%3A%2F%2Fmuse.ai%2Fcb%3Fcode%3Dz"
+                .parse()
+                .unwrap();
+        match parse_popup_marker(&marker) {
+            Some(PopupMarker::Open { first, .. }) => assert!(!first),
+            _ => panic!("penanda open lanjutan harus terbaca"),
+        }
+    }
+
+    #[test]
+    fn popup_marker_rejects_anything_else() {
+        for text in [
+            // Bukan host penanda.
+            "https://muse.ai/?t=rv1&f=1&u=https%3A%2F%2Fexample.com%2F",
+            "https://popup-open.rustiverse.invalid.evil.example/?t=rv1&f=1&u=https%3A%2F%2Fexample.com%2F",
+            // Skema penanda bukan https.
+            "http://popup-open.rustiverse.invalid/?t=rv1&f=1&u=https%3A%2F%2Fexample.com%2F",
+            // Tujuan non-http(s).
+            "https://popup-open.rustiverse.invalid/?t=rv1&f=1&u=javascript%3Aalert(1)",
+            "https://popup-open.rustiverse.invalid/?t=rv1&f=1&u=file%3A%2F%2F%2Fetc%2Fpasswd",
+            // Tanpa token / token berkarakter asing / tanpa tujuan.
+            "https://popup-open.rustiverse.invalid/?f=1&u=https%3A%2F%2Fexample.com%2F",
+            "https://popup-open.rustiverse.invalid/?t=rv%2F..%2Fevil&f=1&u=https%3A%2F%2Fexample.com%2F",
+            "https://popup-open.rustiverse.invalid/?t=rv1&f=1",
+        ] {
+            assert!(parse_popup_marker(&text.parse().unwrap()).is_none(), "{text}");
+        }
+        // Close tanpa token = window.close() halaman popup sendiri.
+        let marker: tauri::Url = "https://popup-close.rustiverse.invalid/".parse().unwrap();
+        match parse_popup_marker(&marker) {
+            Some(PopupMarker::Close { token }) => assert_eq!(token, None),
+            _ => panic!("penanda close harus terbaca"),
+        }
+        let marker: tauri::Url = "https://popup-close.rustiverse.invalid/?t=rvabc123"
+            .parse()
+            .unwrap();
+        match parse_popup_marker(&marker) {
+            Some(PopupMarker::Close { token }) => assert_eq!(token.as_deref(), Some("rvabc123")),
+            _ => panic!("penanda close bertoken harus terbaca"),
+        }
     }
 
     #[test]

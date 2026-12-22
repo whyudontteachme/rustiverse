@@ -1,0 +1,110 @@
+name: Desktop (Windows, macOS, Linux)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag release tujuan upload installer (kosong = artifact saja)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "crates/**"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            rust-targets: ""
+            tauri-args: "--bundles nsis,msi"
+          - name: macos-universal
+            os: macos-latest
+            rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+            tauri-args: "--target universal-apple-darwin --bundles dmg"
+          - name: linux-x64
+            os: ubuntu-22.04
+            rust-targets: ""
+            tauri-args: "--bundles appimage,deb"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install Tauri CLI
+        working-directory: desktop
+        run: npm ci
+
+      - name: Unit test (core + desktop)
+        working-directory: desktop/src-tauri
+        run: cargo test
+
+      # Installer tidak ditandatangani (unsigned): Windows SmartScreen dan
+      # macOS Gatekeeper akan menampilkan peringatan wajar. Lihat README.
+      - name: Build installer
+        working-directory: desktop
+        run: npx tauri build ${{ matrix.tauri-args }}
+
+      # Nama asset dibuat tetap (tanpa nomor versi) supaya tombol unduh di
+      # website bisa menunjuk ke releases/latest/download/<nama> selamanya.
+      - name: Collect installers with fixed names
+        shell: bash
+        run: |
+          mkdir -p dist
+          find desktop/src-tauri/target -path '*/bundle/*' -type f | while read -r f; do
+            case "$f" in
+              *-setup.exe) cp "$f" dist/rustiverse-desktop-windows-x64-setup.exe ;;
+              *.msi)       cp "$f" dist/rustiverse-desktop-windows-x64.msi ;;
+              *.dmg)       cp "$f" dist/rustiverse-desktop-macos-universal.dmg ;;
+              *.AppImage)  cp "$f" dist/rustiverse-desktop-linux-x64.AppImage ;;
+              *.deb)       cp "$f" dist/rustiverse-desktop-linux-x64.deb ;;
+            esac
+          done
+          ls -la dist
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustiverse-desktop-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+      # Bila workflow dijalankan manual dengan release_tag, installer juga
+      # dilampirkan langsung ke release itu (release harus sudah ada).
+      - name: Upload installers to release
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release_tag }}" dist/* --clobber --repo "${{ github.repository }}"

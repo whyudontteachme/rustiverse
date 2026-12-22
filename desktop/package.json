@@ -1,0 +1,14 @@
+{
+  "description": "Rustiverse desktop: many Muse accounts, one orbit. Tauri v2 shell + Rust core.",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  },
+  "name": "rustiverse-desktop",
+  "private": true,
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "tauri": "tauri"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

@@ -1,0 +1,45 @@
+name: Community discussions
+
+# Refresh site/api/discussions.json from GitHub Discussions every
+# 6 hours (and on demand), mirroring the skill-catalog pattern. The
+# apps read the public JSON on GitHub Pages; writing happens on
+# GitHub Discussions itself. No token is embedded in the app.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: community-discussions
+  cancel-in-progress: false
+
+jobs:
+  update-discussions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Build discussions JSON
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/build_discussions.py
+
+      - name: Commit and push if changed
+        run: |
+          git add site/api/discussions.json
+          if git diff --cached --quiet -- site/api/discussions.json; then
+            echo "Discussions JSON unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(community): update discussions (site/api/discussions.json)"
+          git push

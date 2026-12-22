@@ -1,0 +1,33 @@
+[package]
+name = "rustiverse-desktop"
+version = "1.0.0"
+edition = "2021"
+description = "Rustiverse desktop: one window, a sidebar of Muse account profiles with separate sessions on the official muse.ai, Rust core + Tauri v2 shell."
+license = "MIT"
+
+[lib]
+name = "rustiverse_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# 2.13 membawa profile_identifier (isolasi sesi Windows/macOS) dan
+# AppHandle::remove_profile. Fitur "unstable" membuka API multiwebview
+# (Window::add_child) untuk layout satu jendela: sidebar + webview
+# profil anak. Versi dipin minor karena API unstable bisa berubah.
+# "macos-proxy" membuka proxy_url webview di macOS 14+; di Windows/Linux proxy_url tidak butuh feature ini.
+tauri = { version = "2.13", features = ["unstable", "macos-proxy"] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+rustiverse-core = { path = "../../crates/rustiverse-core" }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+opt-level = "s"

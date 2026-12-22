@@ -1,0 +1,43 @@
+name: Skill catalog
+
+# Refresh site/api/skills.json from the upstream awesome-muse-skills
+# index once a week (and on demand). The push triggers the Pages
+# workflow, so the published catalog updates without an app release.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays 03:17 UTC (10:17 WIB).
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: skill-catalog
+  cancel-in-progress: false
+
+jobs:
+  update-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Build skill catalog
+        run: python3 tools/build_skill_catalog.py
+
+      - name: Commit and push if changed
+        run: |
+          git add site/api/skills.json
+          if git diff --cached --quiet -- site/api/skills.json; then
+            echo "Skill catalog unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(catalog): update skill catalog (site/api/skills.json)"
+          git push

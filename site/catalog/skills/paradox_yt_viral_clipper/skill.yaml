@@ -1,0 +1,5 @@
+name: paradox_yt_viral_clipper
+title: YT Viral Clipper
+description: Cari momen viral di video YouTube dari heatmap Most Replayed dan komentar bertimestamp, lalu potong jadi clip vertikal 9:16 dengan ffmpeg. Pakai saat user kasih URL YouTube dan minta clip, momen viral, atau highlight.
+category: Media
+include_in_prompt: true

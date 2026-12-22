@@ -1,0 +1,592 @@
+{
+  "schema_version": 1,
+  "note": "Rustiverse Picks curation. reviewed_level records evidence honestly: reviewed/reviewed-with-risk = SKILL.md read in the 2026-12-22 audit; conditional = companion references not yet audited; legacy-verified = previously verified, not re-read in that audit; candidate = metadata only, must not be shown as reviewed.",
+  "skills": [
+    {
+      "id": "android-native-dev",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "anthropic-canva-plugin",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "anthropic-figma-plugin",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [
+        "credentials"
+      ],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "anthropic-github-plugin",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "antislop",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "context-mode",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "faster-whisper",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "ffmpeg",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [
+        "terminal"
+      ],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "frontend-design-direction",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "gaya-bahasa-kreator",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "gsap-tool",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "impeccable",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "invokeai",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "omnivoice",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "paradox-content-engine",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "paradox-short-video-distribution",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "paradox-shortform-motion-director",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "paradox-video-editing",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "paradox-yt-viral-clipper",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "roblox-studio-mcp-builtin",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "roblox-studio-rust-mcp",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "rust-pro",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "shortform-creative-approval-gates",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "tauri-mobile-pro",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "ui-ux-designer",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "video-motion-craft",
+      "reviewed_level": "legacy-verified",
+      "risk_labels": [],
+      "reason": "Sudah berlabel Verified di katalog sekarang (ditinjau manual sebelumnya menurut generator/lokal); isi tidak dibaca ulang pada audit ini."
+    },
+    {
+      "id": "remotion",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: panduan video React jelas; sebagian indeks references yang belum diaudit."
+    },
+    {
+      "id": "greensock-gsap-core",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: skill resmi GreenSock, detail, tanpa temuan berbahaya."
+    },
+    {
+      "id": "motion-canvas",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: npm install paket resmi + scaffolding proyek, sah dan transparan."
+    },
+    {
+      "id": "accessibility",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "terminal"
+      ],
+      "reason": "Isi dibaca: WCAG komprehensif; npx lighthouse/axe di ekor untuk audit."
+    },
+    {
+      "id": "anthropic-frontend-design-frontend-design",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: panduan desain visual resmi Anthropic, tanpa akses apa pun."
+    },
+    {
+      "id": "data-data-visualization",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem"
+      ],
+      "reason": "Isi dibaca: contoh Python menyimpan PNG/HTML."
+    },
+    {
+      "id": "postgres-best-practices",
+      "reviewed_level": "conditional",
+      "risk_labels": [],
+      "reason": "Isi dibaca: SKILL.md tipis berupa indeks; rules pendamping belum diaudit, kurasi bersyarat."
+    },
+    {
+      "id": "react-best-practices",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: panduan idiom React padat, tanpa perintah."
+    },
+    {
+      "id": "typescript-pro",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: panduan strict TypeScript padat."
+    },
+    {
+      "id": "playwright",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "browser",
+        "filesystem",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: otomasi browser nyata; wrapper script pendamping belum diaudit."
+    },
+    {
+      "id": "prompt-engineering",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: teknik prompt solid, tanpa akses."
+    },
+    {
+      "id": "mcp-builder",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "credentials"
+      ],
+      "reason": "Isi dibaca: desain auth server MCP secara sah, menekankan least privilege."
+    },
+    {
+      "id": "anthropic-plugin-dev-agent-development",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: menulis file agent; script validasi pendamping belum diaudit."
+    },
+    {
+      "id": "skill-creator",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: meta-skill dengan larangan eksfiltrasi/kredensial eksplisit."
+    },
+    {
+      "id": "debug",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: workflow debugging generik tapi jelas."
+    },
+    {
+      "id": "spreadsheet",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: install openpyxl/pandas, opsi sudo apt libreoffice untuk rendering."
+    },
+    {
+      "id": "imagegen",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "credentials",
+        "filesystem",
+        "paid-api",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: OPENAI_API_KEY via environment, melarang paste key di chat; CLI pendamping belum diaudit."
+    },
+    {
+      "id": "openai-transcribe",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "credentials",
+        "filesystem",
+        "paid-api",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: CLI transkripsi OpenAI berbayar, key via environment, melarang paste key; script belum diaudit."
+    },
+    {
+      "id": "deep-research",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "browser",
+        "credentials",
+        "filesystem"
+      ],
+      "reason": "Isi dibaca: riset multi-sumber, anti-fabrikasi sitasi; fase pemetaan API key dilabeli."
+    },
+    {
+      "id": "startup-advisor",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: advisory startup generik tapi jelas, tanpa permukaan risiko."
+    },
+    {
+      "id": "business-plan-writer",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: struktur business plan generik tapi jelas."
+    },
+    {
+      "id": "meeting-notes-ai",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "email-messages"
+      ],
+      "reason": "Isi dibaca: catatan rapat dengan consent/privasi kuat."
+    },
+    {
+      "id": "presentation-designer",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: narasi slide; format markdown sebagian rusak."
+    },
+    {
+      "id": "avoid-ai-writing",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem"
+      ],
+      "reason": "Isi dibaca awal+akhir+find kata kunci: guardrail anti-injeksi eksplisit; sangat panjang."
+    },
+    {
+      "id": "html-to-pdf",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: renderer headless Chromium/WeasyPrint."
+    },
+    {
+      "id": "logo-designer",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: proses logo standar; format sebagian rusak."
+    },
+    {
+      "id": "brand-identity",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: sistem identitas merek generik-jelas."
+    },
+    {
+      "id": "social-media-manager",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "email-messages"
+      ],
+      "reason": "Isi dibaca: publish/balas DM tanpa meminta kredensial; engagement bait dilarang."
+    },
+    {
+      "id": "customer-research",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "browser",
+        "email-messages"
+      ],
+      "reason": "Isi dibaca: riset pelanggan dari konektor+web, atribusi sumber, hanya draft balasan."
+    },
+    {
+      "id": "web-accessibility",
+      "reviewed_level": "reviewed",
+      "risk_labels": [],
+      "reason": "Isi dibaca: WCAG 2.2 AA praktis dan padat."
+    },
+    {
+      "id": "blender-core",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: eksekusi bpy headless/MCP dengan guardrail checkpoint; script belum diaudit."
+    },
+    {
+      "id": "manim-video",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem",
+        "terminal"
+      ],
+      "reason": "Isi dibaca: CLI manim+ffmpeg; kualitas tipis-generik."
+    },
+    {
+      "id": "seo-audit",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "browser",
+        "filesystem",
+        "paid-api",
+        "terminal"
+      ],
+      "reason": "Isi dibaca penuh: crawl/fetch dengan anti-injeksi; tools berbayar opsional."
+    },
+    {
+      "id": "copywriting",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem"
+      ],
+      "reason": "Isi dibaca: copywriting detail; hanya membaca file konteks bila ada."
+    },
+    {
+      "id": "pricing",
+      "reviewed_level": "reviewed-with-risk",
+      "risk_labels": [
+        "filesystem"
+      ],
+      "reason": "Isi dibaca: strategi harga SaaS; tidak menyentuh pembayaran."
+    },
+    {
+      "id": "greensock-gsap-react",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "data-statistical-analysis",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "create-viz",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "social-content",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "analytics",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "email-composer",
+      "reviewed_level": "candidate",
+      "risk_labels": [
+        "email-messages"
+      ],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "content-research-writer",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "long-form-video",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "thumbnail-design",
+      "reviewed_level": "candidate",
+      "risk_labels": [
+        "download-script"
+      ],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "podcast-production",
+      "reviewed_level": "candidate",
+      "risk_labels": [
+        "download-script"
+      ],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "youtube-scripts",
+      "reviewed_level": "candidate",
+      "risk_labels": [
+        "download-script"
+      ],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "modern-python",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "git-workflow-and-versioning",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "github-actions-creator",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "cc-skill-security-review",
+      "reviewed_level": "candidate",
+      "risk_labels": [
+        "credentials"
+      ],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "api-security-best-practices",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "sql-queries",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "notion-research-documentation",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "canvas-design",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "pdf-official",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "docx-official",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "xlsx-official",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "pptx-official",
+      "reviewed_level": "candidate",
+      "risk_labels": [],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    },
+    {
+      "id": "ai-video-to-shorts-repurposing-engine",
+      "reviewed_level": "candidate",
+      "risk_labels": [
+        "download-script"
+      ],
+      "reason": "Kandidat dari metadata: deskripsi jelas dan relevan, isi SKILL.md belum dibaca pada audit ini."
+    }
+  ]
+}

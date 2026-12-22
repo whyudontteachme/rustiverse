@@ -1,0 +1,31 @@
+[package]
+name = "rustiverse-core"
+version = "1.0.0"
+edition = "2021"
+description = "Core logika profil Rustiverse: validasi nama, id profil, inisial, dan warna deterministik."
+license = "MIT"
+
+[lib]
+name = "rustiverse_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Verifikasi kode supporter saja (verify_strict): tanpa fitur
+# default (std/rand/zeroize) supaya cdylib Android tetap ramping.
+# Signing hanya dibutuhkan test/tool, bukan aplikasi.
+ed25519-dalek = { version = "2", default-features = false }
+
+[dev-dependencies]
+# Test membuat keypair uji dari seed tetap dan menandatangani
+# payload contoh; tidak ikut build produksi/Android.
+ed25519-dalek = "2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

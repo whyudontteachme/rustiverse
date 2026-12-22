@@ -1,0 +1,95 @@
+{
+  "comment": "Skill custom milik pengguna Rustiverse. tools/build_skill_catalog.py menggabungkan entri ini ke site/api/skills.json pada setiap regenerasi (custom menang bila id bentrok dengan upstream awesome-muse-skills), jadi update mingguan tidak menghapusnya. File skill-nya diterbitkan di site/catalog/skills/<folder>/.",
+  "skills": [
+    {
+      "category": "media",
+      "description": "Cari momen viral di video YouTube dari heatmap Most Replayed dan komentar bertimestamp, lalu potong jadi clip vertikal 9:16 dengan ffmpeg.",
+      "id": "paradox-yt-viral-clipper",
+      "license": "MIT",
+      "name": "YT Viral Clipper",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_yt_viral_clipper/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_yt_viral_clipper/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Pipeline produksi video vertikal 9:16 high-retention: scripting viral, audio mastering -14 LUFS, motion graphics, caption verbatim sinkron kata, dan SEO search-first.",
+      "id": "paradox-shortform-motion-director",
+      "license": "MIT",
+      "name": "Short-Form Motion Director",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_shortform_motion_director/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_shortform_motion_director/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Kirim video vertikal jadi ke TikTok, YouTube Shorts, dan Instagram Reels dengan caption native, pilihan privasi/disclosure, dan persetujuan eksplisit sebelum publish.",
+      "id": "paradox-short-video-distribution",
+      "license": "MIT",
+      "name": "Short Video Distribution",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_short_video_distribution/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_short_video_distribution/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Workflow editing video berbantuan AI untuk footage asli: cutting, struktur, FFmpeg, Remotion, aset generatif, dan polish akhir.",
+      "id": "paradox-video-editing",
+      "license": "MIT",
+      "name": "Video Editing",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_video_editing/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_video_editing/",
+      "verified": true
+    },
+    {
+      "category": "marketing",
+      "description": "Sistem konten platform-native untuk X, LinkedIn, TikTok, YouTube, newsletter, dan kampanye multi-platform dari satu aset sumber.",
+      "id": "paradox-content-engine",
+      "license": "MIT",
+      "name": "Content Engine",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_content_engine/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/paradox_content_engine/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Buat dan edit video dengan motion sinematik: Remotion untuk motion graphics/reels/intro/trailer, FFmpeg/Whisper untuk footage asli, caption, dan overlay.",
+      "id": "video-motion-craft",
+      "license": "MIT / Apache-2.0",
+      "name": "Video Motion Craft",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/video_motion_craft/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/video_motion_craft/",
+      "verified": true
+    },
+    {
+      "category": "writing",
+      "description": "Bakukan gaya bahasa khas pengguna (sapaan, nada, format caption, kata khas, yang dihindari) dalam berkas aturan, lalu terapkan konsisten di semua naskah/caption/balasan.",
+      "id": "gaya-bahasa-kreator",
+      "license": "MIT",
+      "name": "Gaya Bahasa Kreator",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/gaya_bahasa_kreator/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/gaya_bahasa_kreator/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Produksi clip short-form, template, outro, thumbnail, backsong, dan animasi karakter lewat quality gate bertahap: plan, mockup, voice, frame, dan render.",
+      "id": "shortform-creative-approval-gates",
+      "license": "MIT",
+      "name": "Approve and Check Short-Form Creative in Stages",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/shortform_creative_approval_gates/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/shortform_creative_approval_gates/",
+      "verified": true
+    },
+    {
+      "category": "design",
+      "description": "Anti Slop: aturan untuk agen coding AI saat membuat/mengedit/meninjau UI, halaman web, copy, atau komentar kode. Salinan katalog tanpa instruksi installer npx.",
+      "id": "antislop",
+      "license": "MIT",
+      "name": "Antislop Core Filter",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/antislop/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/antislop/",
+      "verified": true
+    }
+  ]
+}

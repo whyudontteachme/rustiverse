@@ -1,0 +1,419 @@
+# Rustiverse — Rust Muse Multiverse
+
+An Android and desktop (Windows, macOS, Linux) app for using
+**many Muse accounts in one app**.
+Each account profile opens the official [muse.ai](https://muse.ai) in a WebView with
+a **separate WebView profile** (AndroidX WebKit multi-profile), so each account's cookies and
+login session are isolated — you can switch accounts without logging out. Every Muse account
+stays in control of itself; this app only provides
+separate profiles for you to sign in to.
+
+- App name: **Rustiverse**
+- Tagline: **Rust Muse Multiverse**
+- Android package: `app.rustiverse`, version 1.0 (versionCode 15), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0, identifier `app.rustiverse.desktop`
+  (Windows, macOS 14+, Linux)
+- Website: https://whyudontteachme.github.io/rustiverse/
+- Repo: https://github.com/whyudontteachme/rustiverse
+- Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## Features in v1.0
+
+- **Many Muse accounts, one app.** Each profile opens the official
+  muse.ai in its own isolated WebView session on Android and desktop
+  (Windows, macOS 14+, Linux). Sign in yourself in each profile; every
+  account keeps its own control. Rustiverse has no password form and
+  stores no passwords.
+- **In-chat account switcher + adaptive WebView pool.** Switch accounts
+  from inside the chat (bottom sheet on Android, Ctrl+K / toolbar on
+  desktop) instead of going back to the profile list. Kept-alive
+  profile WebViews adapt to the device's memory class, with a
+  low-memory valve, so switching back does not reload the chat.
+- **Community tab from GitHub Discussions.** Read threads freely with
+  no account; ask or reply with a free GitHub account. Threads open in
+  your system browser, outside every Muse profile, so your GitHub
+  identity stays separate from your Muse accounts.
+- **Curated skill picks first, full catalog with a warning.** The skill
+  page opens on curated Rustiverse Picks; the full community catalog
+  (4,326 skills) sits behind a clear warning that most of it has not
+  been reviewed, with risk labels and license/source info before you
+  copy an install command. Nothing is installed silently — the install
+  command asks the target account's Muse to review the skill first.
+- **Four distinct themes** — Pine (default), Warm Paper, Midnight
+  Violet, Mono Ink — on Android, desktop, and the website, with AA
+  contrast and a persistent EN/ID language toggle.
+- **Manual quota + per-profile proxy.** Type in each profile's quota
+  yourself (nothing is read automatically), sort by remaining quota,
+  jump to the best account. Each profile can have its own opt-in proxy
+  (default: direct); a dead proxy fails loudly instead of silently
+  going direct.
+- **Real downloads.** Files from muse.ai save for real on desktop and
+  Android, including blob attachments with their original filename.
+- **Free for up to 3 accounts.** A supporter code (a thank-you for a
+  voluntary donation of at least Rp10.000 via Saweria, claimed via
+  Telegram @btwpay_id) raises the limit to 8; an unlimited code removes
+  it. Every other feature is open to everyone. See
+  [Supporter codes and donations](#supporter-codes-and-donations).
+
+## Architecture (honestly)
+
+```
+crates/rustiverse-core (Rust) -> JNI -> Android shell (Java) -> WebView per profile -> official muse.ai
+```
+
+- **Rust core** (`crates/rustiverse-core/`): pure profile logic, no
+  dependencies for its logic, tested by `cargo test` and the
+  `.github/workflows/rust.yml` CI.
+- **Thin Java Android shell**
+  (`app/src/main/java/app/rustiverse/`), no Kotlin and no Gradle, only
+  for platform APIs: the profile list, multi-profile WebViews, file
+  uploads, downloads, external links.
+- **The WebView cannot be removed** for official Muse account sign-in:
+  muse.ai is a web page and there is no API for controlling a Muse
+  account from another app. Rust replaces the logic around it, not the
+  Muse page itself.
+- **A pure website cannot do multi-account login.** A browser has only
+  one session slot per site, so a web page cannot isolate many muse.ai
+  account sessions. The solution: the website is a control panel that
+  triggers the desktop app through the
+  `rustiverse://open?profile=<name>` deep link; the window and login
+  sessions stay on the user's computer (see the Desktop section).
+
+## Login security
+
+- This app **has no password form of its own** and **does not store passwords**.
+- Sign-in happens only on the official **muse.ai** page inside that profile.
+- The app only stores the list of profile names (e.g. "Main Account").
+  Login sessions are stored by the WebView in each profile, just like in a browser.
+- No Muse API is used to control your account — each account
+  runs in its own session on the official muse.ai.
+
+## Installing the APK
+
+This APK is signed with a **debug key** for sideloading yourself, not a
+Play Store release. Android will show the usual warning for apps from
+outside the Play Store.
+
+1. Download `rustiverse.apk` to your Android phone.
+2. Tap the APK file. If an "install from this source is not allowed"
+   warning appears, tap **Settings** and enable **Allow from this source**
+   for the app you used to open the APK (e.g. Files/Chrome).
+3. Tap **Install**, then open the **Rustiverse** app. Profiles and
+   sessions carry over on update because the package and signing key are the same.
+
+## How to use
+
+1. Tap **+ Add Account Profile** and give it any name (e.g. "Main Account").
+2. Tap its profile card or the **Open** button — the official muse.ai opens.
+3. Sign in with your first Muse account on that official page.
+4. Go back to the profile list (the **‹ Profiles** button at the top
+   left, or Back until you leave the web page).
+5. Add a second profile, open it, and sign in with your other Muse
+   account. Both account sessions stay separate; just switch profiles to
+   switch accounts.
+6. To delete a profile, tap **Delete** and confirm. That profile's
+   session data is deleted from the app too (your Muse account itself is
+   not deleted).
+
+Other features: Back navigates back inside the web page, file uploads
+from web pages are supported, phone/email links open in external apps,
+and downloads are handed to the browser/system.
+
+## Testing two-account login
+
+This is the test that proves the main feature works on your phone:
+
+1. Create a profile **"Account 1"**, open it, and sign in with the first
+   Muse account. Make sure you reach that account's Muse home page (not
+   the login page).
+2. Go back to the profile list, create a profile **"Account 2"**, open
+   it, and sign in with a different second Muse account.
+3. Go back to the profile list and open **"Account 1"** again.
+   - ✅ Success: you are signed straight in as the first account,
+     **without** being asked to log in again and **without** it turning
+     into the second account.
+   - ❌ Failure: you are asked to log in again, or the second account
+     shows — meaning the sessions got mixed (see the multi-profile
+     warning below).
+4. Repeat by opening **"Account 2"** to make sure the second account is
+   also still signed in as itself.
+
+If a step fails, note which step and what error message appeared (a
+screenshot is better), so it can be fixed.
+
+## Multi-profile warning and testing status
+
+Session isolation between profiles needs an Android System WebView (or
+Chrome as the WebView provider) that supports the multi-profile feature.
+If your device's WebView does not support it yet, the app shows a
+**clear warning** on the profile list screen and inside the profile —
+meaning sessions between profiles **can get mixed** on that device and
+the profiles are not truly isolated. Update Android System WebView /
+Chrome through the Play Store, then reopen the app.
+
+Honest note: two-account Muse login and session isolation between
+profiles are **confirmed working** by the user on their Android phone
+(2026-12-20). The adaptive-pool behavior itself has not been
+measured on every real device — what is verified is the build: the Rust core
+unit tests pass, the APK signature is valid, and the package, version,
+label, permissions, and per-architecture native libraries are correct.
+On other devices the result still depends on that device's WebView
+multi-profile support.
+
+## Desktop (Windows, macOS, Linux) + web panel
+
+The desktop app is in the `desktop/` folder: a **Tauri v2** (Rust) shell
+with a lightweight static frontend (HTML/CSS/JS, no framework) and the
+same "workshop orbit" design system as the APK/website. Profile logic
+uses the same `crates/rustiverse-core` as a dependency.
+
+How to use:
+
+1. Download an installer from the latest release:
+   `rustiverse-desktop-windows-x64-setup.exe` / `.msi`,
+   `rustiverse-desktop-macos-universal.dmg`, or
+   `rustiverse-desktop-linux-x64.AppImage` / `.deb`.
+2. Install and run **Rustiverse**. The desktop app is
+   **one window**: the profile sidebar on the left, the active profile's
+   official muse.ai on the right. Add a profile, sign in in the right
+   area, add a second profile for another account — each profile session
+   is isolated, and switching accounts is just clicking a profile in the
+   sidebar (other profiles' webviews are kept alive, no reload, no new
+   window). The toolbar above the content area has
+   back/forward/reload/home-to-muse.ai buttons.
+3. Deleting a profile also deletes that profile's session data on this
+   computer (your Muse account itself is not deleted).
+
+Per-OS session isolation (Tauri v2 `profile_identifier` API, since Tauri 2.13):
+
+- **Windows**: a named WebView2 profile per profile
+  (`profile_identifier`), one shared browser process, separate
+  cookies/storage.
+- **macOS 14+**: a `WKWebsiteDataStore` per profile
+  (`profile_identifier`). `data_directory` is not supported by
+  WKWebView, which is why the macOS minimum is set to 14.0 in
+  `tauri.conf.json`.
+- **Linux**: `profile_identifier` is not supported by WebKitGTK, so each
+  profile uses its own webview data folder (`data_directory`) in the app
+  data folder.
+
+The profile list is stored locally as `profiles.json` in the app data
+folder; no passwords are stored and there is no login form of its own.
+Only the local frontend webview has IPC access (capabilities are scoped
+per-webview) — the muse.ai profile webviews, which live in the same
+window as child webviews, are given no Tauri capabilities at all. The
+one-window layout uses Tauri's multiwebview API (the `unstable` feature,
+Tauri version pinned to minor 2.13). Login sessions carry
+over on update: the profile identifiers and data folders used are exactly the same.
+
+### Web control panel and deep link
+
+The website https://whyudontteachme.github.io/rustiverse/ has a control
+panel: type a profile name, click open, and the browser opens a
+`rustiverse://open?profile=<name>` link and the desktop app activates
+that profile in the same window (single-instance: the already-running
+app receives the command). The desktop app must be installed and have
+been run once so the `rustiverse://` scheme is registered (on macOS the
+scheme is registered from the installed bundle). Deep links are strictly
+validated in Rust: only `rustiverse://open` with a single `profile`
+parameter and an existing profile name — arbitrary URLs cannot be opened.
+
+### Unsigned installers: SmartScreen and Gatekeeper
+
+Desktop installers are built in GitHub Actions
+(`.github/workflows/desktop.yml`, Windows/macOS universal/Linux matrix)
+**without a signing secret**, so they are unsigned:
+
+- **Windows**: SmartScreen shows "Windows protected your PC" — click
+  **More info → Run anyway** if the file was downloaded from this repo's
+  release.
+- **macOS**: Gatekeeper rejects apps from unknown developers —
+  right-click the app → **Open**, or allow it through
+  **System Settings → Privacy & Security**.
+
+Honest note: the one-window layout is **not yet tested on the
+user's real Windows/macOS** — what is verified is `cargo check`/`cargo
+test` on Linux, the three-OS installer build in CI, and the deep-link
+validation unit tests. Two-account login on desktop is only proven once
+tried on a real computer, with the same test steps as the Android
+section above.
+
+### Building the desktop app locally
+
+Needs stable Rust, Node 20+, and the Tauri system dependencies for your
+OS (see https://v2.tauri.app/start/prerequisites/).
+
+```bash
+cd desktop
+npm ci
+npx tauri dev     # run for development
+npx tauri build   # installer for this OS
+```
+
+## Rebuilding the APK from source
+
+```bash
+./build.sh
+```
+
+That script uses JDK 17 + the Android SDK (platform 34, build-tools
+34.0.0) from `~/workspace/tools` (overridable via the `JAVA_HOME` /
+`ANDROID_HOME` / `TOOLS_DIR` variables), then runs aapt2 → javac → d8 →
+zipalign → apksigner. The needed AndroidX libraries (WebKit 1.12.1,
+annotation-experimental 1.4.1, core 1.1.0, annotation 1.8.1) are
+**downloaded automatically by `build.sh`** from the official Google
+Maven into the `libs/` folder if not already there, so the repo does not
+store those library binaries.
+
+The Rust core is built if `cargo` and the Android NDK are available
+(`~/workspace/tools/cargo` and `~/workspace/tools/android-ndk-r27c`,
+overridable via `CARGO_BIN` / `ANDROID_NDK_HOME`): `build.sh`
+cross-compiles `crates/rustiverse-core` for arm64-v8a, armeabi-v7a, and
+x86_64 and puts `librustiverse_core.so` into the APK. If the Rust/NDK
+toolchain is absent, the APK is still built without the native library
+and the app uses the Java fallback. The result is `rustiverse.apk`,
+signed with a debug key (`debug.keystore` — that file is not committed
+to git, see `.gitignore`).
+
+Testing the Rust core alone:
+
+```bash
+cd crates/rustiverse-core
+cargo test
+```
+
+## Releases (tag pipeline)
+
+Releases are published automatically by `.github/workflows/release.yml`
+whenever a `v*` tag is pushed: CI builds the three-OS desktop installers
+and the Android APK (signed with the same keystore as local builds,
+stored as the `RUSTIVERSE_KEYSTORE_BASE64` secret in GitHub, so updates
+can be installed over older versions without losing sessions), then
+creates a GitHub Release and attaches all six assets as Latest. No
+browser needed.
+
+The flow from a terminal:
+
+```bash
+# 1. bump the version everywhere (desktop, Android, website, README),
+#    test the local build, then commit
+git add -A && git commit -m "Rustiverse vX.Y: ..."
+git push origin main
+
+# 2. create an annotated tag; its message becomes the release notes
+git tag -a vX.Y -m "Release notes for vX.Y ..."
+git push origin vX.Y
+```
+
+Warning: **tags are permanent**. A wrong version number or a typo in the
+release notes means releasing again with a new number (e.g. vX.Y.1) —
+do not delete/move a tag that has already been published. The workflow
+can also be run manually (`workflow_dispatch`) with an existing tag as
+input for testing or re-runs; its publish step is idempotent (an
+existing release is completed, assets are overwritten with the same
+names).
+
+## Website
+
+The project website is in the `site/` folder (one lightweight static
+HTML file, no heavy images, external fonts, or trackers) and is deployed
+to GitHub Pages through `.github/workflows/pages.yml` on every push to
+`main` that changes `site/**`, or manually through workflow_dispatch.
+It is bilingual: English by default with a persistent EN/ID
+toggle, and it has the
+same four themes as the apps (Pine default, Warm Paper, Midnight
+Violet, Mono Ink), picked from the header swatches and persisted in
+`localStorage` (`rustiverse.theme`).
+Its address: https://whyudontteachme.github.io/rustiverse/
+
+## Supporter codes and donations
+
+Rustiverse is developed by one person, in the open. The
+account count works like this:
+
+| Tier | Accounts | How |
+| --- | --- | --- |
+| Free | up to **3** | Just install it. |
+| Supporter | up to **8** | Voluntary donation of at least **Rp10.000** via [Saweria](https://saweria.co/whyudontteachme), then claim a supporter code as a thank-you. |
+| Unlimited | **no limit** | A larger donation, or a license arrangement — ask first, see below. |
+
+Everything else is open to everyone, free or supporter: themes, manual
+quota, per-profile proxy, the skill catalog, downloads, and every other
+feature. The account count is the only thing a code changes.
+
+**How to claim a code:**
+
+1. Make a voluntary donation of at least **Rp10.000** via
+   [Saweria](https://saweria.co/whyudontteachme) to support this open-source project.
+2. Message **[@btwpay_id on Telegram](https://t.me/btwpay_id)** with
+   proof of your donation.
+3. You get a supporter (or unlimited) code back as a thank-you. Enter
+   it in the app to raise your account limit.
+
+Honest notes, so there are no surprises:
+
+- **No Rustiverse account, no Rustiverse server.** A code is a signed
+  token the app verifies locally on your device. There is nothing to
+  register and nothing phones home.
+- **No promise of updates forever.** Donating supports development and
+  gets you a code for the versions that exist; it is not a guarantee of
+  updates for all eternity. In return, **the version you have will not
+  be remotely disabled** — there is no kill switch, and your code keeps
+  working in the version you entered it in.
+- **The source is MIT-licensed** (see [LICENSE](LICENSE)), so you can
+  read exactly how the limit and the code check work.
+
+## License
+
+Rustiverse is open source under the **MIT License** — see
+[LICENSE](LICENSE). You may use, copy, modify, and redistribute it,
+including commercially, as long as the copyright and permission notices
+stay in place. The supporter-code model above is how the official
+builds are funded; it does not change your MIT rights in the source.
+
+## Ringkasan (Bahasa Indonesia)
+
+Rustiverse adalah aplikasi Android dan desktop (Windows, macOS, Linux)
+untuk memakai **banyak akun Muse dalam satu aplikasi**: tiap profil
+membuka [muse.ai](https://muse.ai) resmi di WebView dengan sesi
+terpisah, jadi kamu bisa pindah akun tanpa logout. Aplikasi ini tidak
+punya form password sendiri dan tidak menyimpan password — login hanya
+di halaman resmi muse.ai di dalam profil itu, dan tiap akun Muse tetap
+pegang kendali atas dirinya sendiri.
+
+Soal batas akun, terus terang: Rustiverse **gratis
+sampai 3 akun**. Donasi sukarela minimal **Rp10.000** lewat
+[Saweria](https://saweria.co/whyudontteachme) bisa klaim **kode supporter** sebagai tanda terima kasih
+untuk sampai
+**8 akun**; donasi yang lebih besar atau kesepakatan lisensi bisa dapat
+kode **unlimited** (tanpa batas). Semua fitur lain tetap terbuka untuk
+semua orang — yang dibatasi cuma jumlah akun. Kode sumbernya tetap
+open source (MIT).
+Cara klaim: donasi sukarela minimal **Rp10.000** lewat
+[Saweria](https://saweria.co/whyudontteachme), lalu kirim bukti donasi ke Telegram
+[@btwpay_id](https://t.me/btwpay_id) dan kamu akan dikirimi kodenya
+untuk dimasukkan di aplikasi. Tidak ada akun atau server Rustiverse —
+kode diverifikasi lokal di perangkatmu. Donasi mendukung pengembangan,
+bukan jaminan update selamanya; sebagai gantinya versi yang kamu punya
+tidak akan dimatikan dari jauh. Source code-nya berlisensi **MIT**
+(lihat [LICENSE](LICENSE)).
+
+Fitur v1.0: **tab Komunitas** dari GitHub Discussions di desktop dan
+Android, **switcher akun di dalam chat** plus **pool WebView adaptif**
+yang menyesuaikan perangkat, **empat tema** yang beda satu sama lain
+dengan kontras AA, halaman skill yang membuka **Pilihan Rustiverse**
+(kurasi) lebih dulu dengan katalog komunitas penuh di balik
+**peringatan** dan **label risiko**, **kuota manual** dan **proxy per
+profil** yang opt-in, serta unduhan file dan lampiran blob yang
+tersimpan dengan nama file aslinya.
+
+Unduh APK dan installer desktop dari
+[rilis terbaru](https://github.com/whyudontteachme/rustiverse/releases),
+atau buka websitenya di https://whyudontteachme.github.io/rustiverse/
+(panel kontrol di sana memicu aplikasi desktop lewat tautan
+`rustiverse://`; sesi login tetap di komputermu, bukan di website).
+Catatan jujur: isolasi sesi butuh WebView perangkat yang mendukung
+multi-profile (aplikasi memberi peringatan jelas bila tidak), APK
+ditandatangani debug key untuk sideload, dan installer desktop belum
+ditandatangani sehingga SmartScreen/Gatekeeper akan menampilkan
+peringatan.

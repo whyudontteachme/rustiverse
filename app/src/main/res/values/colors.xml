@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Token design system Rustiverse v2, lihat docs/design.md -->
+    <color name="ic_launcher_background">#10201C</color>
+    <color name="rustiverse_ink">#10201C</color>
+    <color name="rustiverse_teal">#0E7C6B</color>
+    <color name="rustiverse_rust">#C75B39</color>
+    <color name="rustiverse_paper">#F4EFE6</color>
+</resources>

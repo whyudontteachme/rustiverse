@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Rustiverse" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#10201C</item>
+        <item name="android:navigationBarColor">#F4EFE6</item>
+        <item name="android:windowBackground">#F4EFE6</item>
+        <item name="android:colorAccent">#0E7C6B</item>
+    </style>
+</resources>

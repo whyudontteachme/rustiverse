@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tanda orbit Rustiverse: tiga cincin tumpang tindih, satu titik rust. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#7ED3B2"
+        android:strokeWidth="7"
+        android:fillColor="#00000000"
+        android:pathData="M38,42 m-17,0 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0" />
+    <path
+        android:strokeColor="#C75B39"
+        android:strokeWidth="7"
+        android:fillColor="#00000000"
+        android:pathData="M70,42 m-17,0 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0" />
+    <path
+        android:strokeColor="#F4EFE6"
+        android:strokeWidth="7"
+        android:fillColor="#00000000"
+        android:pathData="M54,68 m-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0" />
+    <path
+        android:fillColor="#C75B39"
+        android:pathData="M54,54 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+</vector>

@@ -1,0 +1,51 @@
+{
+  "generated_at": "2026-12-21T23:40:43Z",
+  "repository": "whyudontteachme/rustiverse",
+  "discussions_url": "https://github.com/whyudontteachme/rustiverse/discussions",
+  "count": 0,
+  "categories": [
+    {
+      "name": "Announcements",
+      "slug": "announcements",
+      "description": "Updates from maintainers",
+      "is_answerable": false,
+      "count": 0
+    },
+    {
+      "name": "General",
+      "slug": "general",
+      "description": "Chat about anything and everything here",
+      "is_answerable": false,
+      "count": 0
+    },
+    {
+      "name": "Ideas",
+      "slug": "ideas",
+      "description": "Share ideas for new features",
+      "is_answerable": false,
+      "count": 0
+    },
+    {
+      "name": "Polls",
+      "slug": "polls",
+      "description": "Take a vote from the community",
+      "is_answerable": false,
+      "count": 0
+    },
+    {
+      "name": "Q&A",
+      "slug": "q-a",
+      "description": "Ask the community for help",
+      "is_answerable": true,
+      "count": 0
+    },
+    {
+      "name": "Show and tell",
+      "slug": "show-and-tell",
+      "description": "Show off something you've made",
+      "is_answerable": false,
+      "count": 0
+    }
+  ],
+  "discussions": []
+}

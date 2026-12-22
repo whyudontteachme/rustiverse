@@ -1,0 +1,5 @@
+name: shortform_creative_approval_gates
+title: Approve and Check Short-Form Creative in Stages
+description: Produce short-form clips, templates, outros, thumbnails, backsong, mascot voices and talking character animation through plan, mockup, voice, frame and render quality gates with status and release scheduling checks, for iterative creative work the user directs by correction.
+category: Media
+include_in_prompt: true

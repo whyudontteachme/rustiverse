@@ -1,0 +1,26 @@
+fn main() {
+    // Daftarkan command aplikasi ke ACL Tauri supaya hanya jendela yang
+    // diberi permission di capabilities/default.json (jendela utama lokal)
+    // yang boleh memanggilnya. Tanpa ini command aplikasi boleh dipanggil
+    // jendela mana pun, termasuk jendela profil muse.ai.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "get_supporter",
+            "redeem_supporter_code",
+            "list_profiles",
+            "add_profile",
+            "rename_profile",
+            "open_profile",
+            "update_profile_quota_route",
+            "open_profile_popup_url",
+            "delete_profile",
+            "webview_nav",
+            "close_popup",
+            "set_skill_mode",
+            "set_overlay_mode",
+            "open_external_url",
+            "set_language",
+        ]),
+    ))
+    .expect("gagal menjalankan tauri-build");
+}

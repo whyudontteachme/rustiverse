@@ -1,0 +1,5 @@
+name: video_motion_craft
+title: Video Motion Craft
+description: Create and edit video with cinematic motion — Remotion (React video) for motion graphics, reels, intros, promos, titles and game trailers, plus FFmpeg/Whisper for editing real footage (trim, jump-cut, captions, overlays, speed). Load before the first line of video code or any programmatic video edit; triggers include make/edit a video, reel, Shorts/TikTok, intro, logo animation, captions, promo video, cinematic, sync to music, game trailer, Remotion, ffmpeg, motion graphics, video render.
+category: Work and knowledge
+include_in_prompt: true

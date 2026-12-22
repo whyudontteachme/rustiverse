@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "description": "Hanya webview frontend lokal (label main) yang boleh memakai IPC. Webview profil muse.ai adalah webview anak di jendela yang sama, jadi capability di-scope per-webview, bukan per-jendela, dan profil tidak diberi capability apa pun.",
+  "identifier": "default",
+  "permissions": [
+    "core:default",
+    "deep-link:default",
+    "allow-get-supporter",
+    "allow-redeem-supporter-code",
+    "allow-list-profiles",
+    "allow-add-profile",
+    "allow-rename-profile",
+    "allow-open-profile",
+    "allow-update-profile-quota-route",
+    "allow-open-profile-popup-url",
+    "allow-delete-profile",
+    "allow-webview-nav",
+    "allow-close-popup",
+    "allow-set-skill-mode",
+    "allow-set-overlay-mode",
+    "allow-open-external-url",
+    "allow-set-language"
+  ],
+  "webviews": [
+    "main"
+  ]
+}

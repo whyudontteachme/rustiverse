@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="pine">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rustiverse</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <header class="brand">
+      <svg class="logo" width="38" height="38" viewBox="0 0 108 108" aria-hidden="true">
+        <circle class="logo-c1" cx="38" cy="42" r="17" fill="none" stroke-width="7"/>
+        <circle class="logo-c2" cx="70" cy="42" r="17" fill="none" stroke-width="7"/>
+        <circle class="logo-c3" cx="54" cy="68" r="18" fill="none" stroke-width="7"/>
+        <circle class="logo-dot" cx="54" cy="54" r="6"/>
+      </svg>
+      <div>
+        <div class="title">Rustiverse</div>
+        <div class="mono subtitle">Rust Muse Multiverse</div>
+      </div>
+    </header>
+
+    <p class="mono section-label">Menu</p>
+    <button id="menu-skill" class="menu-item" aria-current="false">
+      <span class="menu-icon" aria-hidden="true">
+        <svg class="logo" width="22" height="22" viewBox="0 0 108 108">
+          <circle class="logo-c1" cx="38" cy="42" r="17" fill="none" stroke-width="9"/>
+          <circle class="logo-c2" cx="70" cy="42" r="17" fill="none" stroke-width="9"/>
+          <circle class="logo-c3" cx="54" cy="68" r="18" fill="none" stroke-width="9"/>
+        </svg>
+      </span>
+      <span class="row-body"><span class="pname">Skill</span></span>
+      <span class="menu-hint" data-i18n="menuCatalogHint">catalog</span>
+    </button>
+    <button id="menu-community" class="menu-item" aria-current="false">
+      <span class="menu-icon" aria-hidden="true">💬</span>
+      <span class="row-body"><span class="pname" data-i18n="communityMenu">Community</span></span>
+      <span class="menu-hint" data-i18n="menuCommunityHint">discussions</span>
+    </button>
+
+    <p class="mono section-label profile-label"><span data-i18n="profileAccounts">Account profiles</span><span id="profile-count" class="profile-count"></span></p>
+    <div class="profile-tools">
+      <label class="profile-search">
+        <span aria-hidden="true">⌕</span>
+        <input id="profile-search" type="search" autocomplete="off"
+               placeholder="Search profile or tag" aria-label="Search profile or tag"
+               data-i18n-placeholder="searchProfilePlaceholder" data-i18n-aria="searchProfilePlaceholder">
+      </label>
+      <button id="sort-quota" class="sort-chip" type="button" aria-pressed="false"
+              title="Sort by remaining quota" data-i18n-title="sortQuotaTitle">
+        <span aria-hidden="true">⇅</span> <span data-i18n="sortQuota">Remaining quota</span>
+      </button>
+    </div>
+    <nav id="profiles" aria-live="polite" aria-label="Account profile list" data-i18n-aria="profileListAria"></nav>
+    <button id="use-best" class="best-btn" type="button" disabled>⚡ Use best account</button>
+
+    <div class="add-wrap">
+      <button id="add-toggle" class="add-toggle" type="button"
+              aria-expanded="false" aria-controls="add-form">+ Add profile</button>
+      <form id="add-form" class="add" hidden>
+        <label class="sr-only" for="profile-name" data-i18n="newProfileName">New profile name</label>
+        <input id="profile-name" type="text" maxlength="40" autocomplete="off"
+               placeholder="New profile name…" aria-label="New profile name"
+               data-i18n-placeholder="newProfilePlaceholder" data-i18n-aria="newProfileName">
+        <button type="submit" class="btn primary add-submit" title="Create profile"
+                data-i18n="createProfile" data-i18n-title="createProfileTitle">Create</button>
+      </form>
+    </div>
+
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <div id="install-notice" class="install-notice" role="status" hidden>
+      <p class="mono" id="install-notice-title" data-i18n="installCopiedTitle">Install command copied</p>
+      <p id="install-notice-text"></p>
+      <button id="install-notice-close" class="notice-close" type="button" data-i18n="close">Close</button>
+    </div>
+
+    <!-- Toast unduhan: di sidebar supaya selalu terlihat dan
+         tidak tertutup webview profil/popup anak di area konten.
+         Teksnya diisi main.js dari event download-changed Rust dan
+         hilang sendiri setelah beberapa detik. -->
+    <div id="download-toast" class="download-toast" role="status" hidden></div>
+
+    <div class="spacer"></div>
+
+    <p class="note" data-i18n-html="securityNoteHtml"><span class="mono">Login security</span> — no
+    password form of our own; you only log in on the official muse.ai,
+    and each profile's session stays separate on this computer.</p>
+    <div class="supporter-row">
+      <span id="supporter-badge" class="supporter-badge" hidden></span>
+      <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
+    </div>
+    <div class="theme-picker" role="group" aria-label="Theme" data-i18n-aria="themeLabel">
+      <span class="mono lang-label" data-i18n="themeLabel">Theme</span>
+      <div class="theme-swatches">
+        <button class="theme-swatch" type="button" data-theme-choice="pine" aria-pressed="true">
+          <span class="swatch sw-pine" aria-hidden="true"></span>
+          <span data-i18n="themePineShort">Pine</span>
+        </button>
+        <button class="theme-swatch" type="button" data-theme-choice="warm-paper" aria-pressed="false">
+          <span class="swatch sw-warm-paper" aria-hidden="true"></span>
+          <span data-i18n="themeWarmPaperShort">Warm</span>
+        </button>
+        <button class="theme-swatch" type="button" data-theme-choice="midnight-violet" aria-pressed="false">
+          <span class="swatch sw-midnight-violet" aria-hidden="true"></span>
+          <span data-i18n="themeMidnightVioletShort">Midnight</span>
+        </button>
+        <button class="theme-swatch" type="button" data-theme-choice="mono-ink" aria-pressed="false">
+          <span class="swatch sw-mono-ink" aria-hidden="true"></span>
+          <span data-i18n="themeMonoInkShort">Mono</span>
+        </button>
+      </div>
+    </div>
+    <div class="sidebar-foot">
+      <div class="lang-toggle" role="group" aria-label="Language" data-i18n-aria="languageLabel">
+        <span class="mono lang-label" data-i18n="languageLabel">Language</span>
+        <button id="lang-en" class="lang-btn" type="button" title="English" aria-pressed="true">EN</button>
+        <button id="lang-id" class="lang-btn" type="button" title="Bahasa Indonesia" aria-pressed="false">ID</button>
+      </div>
+      <span class="badge">desktop v1.0.0</span>
+    </div>
+  </aside>
+
+  <section class="content">
+    <div class="toolbar">
+      <button id="nav-back" class="tool" title="Back" aria-label="Back"
+              data-i18n-title="navBack" data-i18n-aria="navBack">‹</button>
+      <button id="nav-forward" class="tool" title="Forward" aria-label="Forward"
+              data-i18n-title="navForward" data-i18n-aria="navForward">›</button>
+      <button id="nav-reload" class="tool" title="Reload" aria-label="Reload"
+              data-i18n-title="navReload" data-i18n-aria="navReload">↻</button>
+      <button id="nav-home" class="tool wide" title="Go to muse.ai" data-i18n-title="navHomeTitle">muse.ai</button>
+      <button id="skill-back" class="tool wide" title="Back to the Muse profile"
+              data-i18n="backToProfile" data-i18n-title="backToProfileTitle" hidden>‹ Back to profile</button>
+      <span class="spacer"></span>
+      <button id="quick-open" class="tool wide" type="button"
+              title="Switch account (Ctrl+K)" data-i18n="quickOpen"
+              data-i18n-title="quickOpenTitle">Switch account · Ctrl+K</button>
+      <span id="active-name" class="mono active-name"></span>
+    </div>
+    <!-- Bar tab popup: tampil saat window.open/target=_blank dari
+         halaman Muse membuka tab popup di dalam profil. Webview popup
+         ditempel Rust tepat di bawah bar ini; halaman Muse di
+         belakangnya tidak disentuh. -->
+    <div id="popup-bar" class="popup-bar" hidden>
+      <span class="popup-dot" aria-hidden="true"></span>
+      <span class="mono popup-label" data-i18n="popupTab">POPUP TAB</span>
+      <span id="popup-domain" class="popup-domain"></span>
+      <span class="spacer"></span>
+      <span class="popup-hint" data-i18n="popupHint">once connected, this tab closes itself</span>
+      <button id="popup-close" class="tool popup-close" title="Close popup tab" aria-label="Close popup tab"
+              data-i18n-title="popupClose" data-i18n-aria="popupClose">✕</button>
+    </div>
+    <!-- Webview profil aktif ditempel Rust di area bawah toolbar ini,
+         menutupi placeholder. Placeholder hanya terlihat saat belum
+         ada profil aktif. -->
+    <div id="empty" class="empty">
+      <svg class="logo logo-empty" width="84" height="84" viewBox="0 0 108 108" aria-hidden="true">
+        <circle class="logo-c1" cx="38" cy="42" r="17" fill="none" stroke-width="7"/>
+        <circle class="logo-c2" cx="70" cy="42" r="17" fill="none" stroke-width="7"/>
+        <circle class="logo-c3" cx="54" cy="68" r="18" fill="none" stroke-width="7"/>
+        <circle class="logo-dot" cx="54" cy="54" r="6"/>
+      </svg>
+      <h2 data-i18n="emptyTitle">Many Muse accounts. One window.</h2>
+      <ol>
+        <li data-i18n="emptyStep1">Add a profile in the left sidebar and give it any name.</li>
+        <li data-i18n="emptyStep2">Log in on the official muse.ai shown here.</li>
+        <li data-i18n="emptyStep3">Click another profile in the sidebar to switch accounts — no
+        logout, no new window, no reload.</li>
+      </ol>
+      <p class="hint" data-i18n-html="emptyHintHtml">From the Rustiverse website, a
+      <code>rustiverse://open?profile=ProfileName</code> link opens that
+      profile in this window too.</p>
+    </div>
+
+    <!-- Halaman Katalog Skill (frontend lokal). Saat tampil, Rust
+         menyembunyikan webview profil tanpa menghancurkannya. -->
+    <div id="skill-page" class="skill-page" hidden>
+      <header class="skill-head">
+        <div>
+          <p class="mono skill-kicker" data-i18n="skillKicker">Skill Catalog</p>
+          <h2 data-i18n="skillTitle">Install skills into a Muse account</h2>
+          <p class="skill-lede" data-i18n="skillLede">Pick a skill, copy its install command, then
+          paste and send it in the target profile's Muse. That account's
+          Muse reviews and installs it as a custom skill — Rustiverse
+          never installs anything silently.</p>
+        </div>
+        <button id="skill-refresh" class="btn" type="button" data-i18n="refreshCatalog">↻ Reload catalog</button>
+      </header>
+
+      <div class="skill-tabs" role="tablist">
+        <button id="skill-tab-picks" class="btn primary" type="button" role="tab" aria-selected="true" data-i18n="skillTabPicks">Rustiverse Picks</button>
+        <button id="skill-tab-full" class="btn" type="button" role="tab" aria-selected="false" data-i18n="skillTabFull">Full catalog</button>
+      </div>
+      <p id="skill-full-warning" class="skill-full-warning" role="alert" hidden></p>
+      <p id="skill-status" class="skill-status" role="status"></p>
+      <p id="skill-error" class="error" role="alert" hidden></p>
+
+      <form id="ask-form" class="ask-panel">
+        <div class="ask-text">
+          <p class="mono ask-kicker" data-i18n="askKicker">Find skills via Muse</p>
+          <p data-i18n="askText">Name a topic, and Muse in the target profile filters the
+          catalog and recommends the 5 best skills. You choose before
+          anything gets installed.</p>
+        </div>
+        <label class="control grow">
+          <span class="mono" data-i18n="askTopicLabel">Skill topic</span>
+          <input id="ask-topic" type="text" autocomplete="off" maxlength="120"
+                 placeholder="For example: programming, video editing, Roblox…"
+                 data-i18n-placeholder="askTopicPlaceholder">
+        </label>
+        <label class="control">
+          <span class="mono" data-i18n="askTargetLabel">Ask profile</span>
+          <select id="ask-target"></select>
+        </label>
+        <button id="ask-submit" type="submit" class="btn primary ask-submit" data-i18n="askSubmit">
+          Copy prompt &amp; open profile</button>
+      </form>
+
+      <div class="skill-controls">
+        <label class="control grow">
+          <span class="mono" data-i18n="searchLabel">Search skills</span>
+          <input id="skill-search" type="search" autocomplete="off"
+                 placeholder="Name, description, or category…"
+                 data-i18n-placeholder="searchPlaceholder">
+        </label>
+        <label class="control">
+          <span class="mono" data-i18n="categoryLabel">Category</span>
+          <select id="skill-category"></select>
+        </label>
+        <label class="control">
+          <span class="mono" data-i18n="installTargetLabel">Install to profile</span>
+          <select id="skill-target"></select>
+        </label>
+        <label class="control skill-check">
+          <input id="skill-clear-license" type="checkbox">
+          <span data-i18n="clearLicenseOnly">Clear license only</span>
+        </label>
+        <label class="control">
+          <span class="mono" data-i18n="hideRiskLabel">Hide risk</span>
+          <select id="skill-hide-risk"></select>
+        </label>
+      </div>
+      <p id="skill-no-profile" class="skill-warn" hidden data-i18n="noProfileWarn">No profiles yet.
+      Add a profile in the left sidebar first, then skills can be installed into that account.</p>
+
+      <div class="skill-scroll">
+        <div id="skill-grid" class="skill-grid"></div>
+        <p id="skill-empty" class="skill-empty" hidden></p>
+        <div class="skill-more-wrap">
+          <p id="skill-count" class="mono skill-count"></p>
+          <button id="skill-more" class="btn" type="button" hidden data-i18n="showMore">Show more</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Halaman Komunitas: daftar thread GitHub Discussions dari JSON
+         publik GitHub Pages (read-only). Menulis tetap di GitHub
+         Discussions, dibuka di browser sistem supaya identitasnya
+         username GitHub pilihan sendiri, bukan profil Muse. -->
+    <div id="community-page" class="skill-page community-page" hidden>
+      <header class="skill-head">
+        <div>
+          <p class="mono skill-kicker" data-i18n="communityKickerPage">Community</p>
+          <h2 data-i18n="communityTitlePage">Ask, share, show your setup</h2>
+          <p class="skill-lede" data-i18n="communityLede">Read freely with no account. To ask or reply you need a free GitHub account — you appear under your own GitHub username, never your Muse profile name or email.</p>
+        </div>
+        <button id="community-refresh" class="btn" type="button" data-i18n="communityRefresh">↻ Reload</button>
+      </header>
+      <p id="community-status" class="skill-status" role="status"></p>
+      <p id="community-error" class="error" role="alert" hidden></p>
+      <div id="community-chips" class="community-chips" role="group" aria-label="Discussion categories"></div>
+      <div class="community-layout">
+        <div class="skill-scroll community-scroll">
+          <div id="community-list" class="community-list"></div>
+          <p id="community-empty" class="skill-empty" hidden></p>
+        </div>
+        <aside class="community-side">
+          <p class="mono" data-i18n="communityRulesTitle">House rules</p>
+          <ul class="community-rules">
+            <li data-i18n="communityRule1">Be kind; assume good faith.</li>
+            <li data-i18n="communityRule2">Never post passwords, supporter codes, or session data.</li>
+            <li data-i18n="communityRule3">Say which skill and profile setup you tried.</li>
+          </ul>
+          <button id="community-ask" class="btn primary" type="button" data-i18n="communityAsk">Ask in Community ↗</button>
+          <button id="community-open" class="btn" type="button" data-i18n="communityOpen">Open GitHub Discussions ↗</button>
+          <p class="hint" data-i18n="communityIdentityNote">Threads open in your system browser, outside every Muse profile, so your GitHub login stays separate from your Muse accounts.</p>
+        </aside>
+      </div>
+    </div>
+  </section>
+</div>
+
+<dialog id="delete-dialog" class="dialog" role="alertdialog"
+        aria-labelledby="delete-title" aria-describedby="delete-desc">
+  <p class="mono dialog-kicker" data-i18n="deleteKicker">Delete profile</p>
+  <div class="delete-head">
+    <span id="delete-avatar" class="avatar delete-avatar" aria-hidden="true"></span>
+    <h3 id="delete-title"></h3>
+  </div>
+  <p id="delete-desc" data-i18n-html="deleteDescHtml">This profile's login session data on this computer is
+  deleted too, so that account must log in again if the profile is
+  recreated. Your Muse account itself is <strong>not deleted</strong>.</p>
+  <div class="dialog-actions">
+    <button id="delete-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+    <button id="delete-confirm" class="btn danger" type="button" data-i18n="deleteConfirm">Delete profile</button>
+  </div>
+</dialog>
+
+<dialog id="rename-dialog" class="dialog" role="dialog"
+        aria-labelledby="rename-title" aria-describedby="rename-desc">
+  <p class="mono dialog-kicker" data-i18n="renameKicker">Rename profile</p>
+  <div class="delete-head">
+    <span id="rename-avatar" class="avatar delete-avatar" aria-hidden="true"></span>
+    <h3 id="rename-title"></h3>
+  </div>
+  <p id="rename-desc" data-i18n-html="renameDescHtml">Only the profile label in Rustiverse changes.
+  This account's login session <strong>stays the same</strong> and no
+  re-login is needed.</p>
+  <form id="rename-form">
+    <label class="sr-only" for="rename-input" data-i18n="newProfileName">New profile name</label>
+    <input id="rename-input" class="dialog-input" type="text" maxlength="40"
+           autocomplete="off" aria-label="New profile name" data-i18n-aria="newProfileName">
+    <p id="rename-error" class="error rename-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="rename-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+      <button id="rename-save" class="btn primary" type="submit" data-i18n="saveName">Save name</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="quota-dialog" class="dialog quota-dialog" role="dialog"
+        aria-labelledby="quota-title" aria-describedby="quota-desc">
+  <p class="mono dialog-kicker" data-i18n="quotaKicker">Quota &amp; route</p>
+  <div class="delete-head">
+    <span id="quota-avatar" class="avatar delete-avatar" aria-hidden="true"></span>
+    <h3 id="quota-title"></h3>
+  </div>
+  <p id="quota-desc" data-i18n="quotaDialogSub">Quota is typed in by you; “Check quota” opens this profile's muse.ai usage page in a popup tab.</p>
+  <form id="quota-form">
+    <div class="quota-field">
+      <label class="mono" for="quota-percent" data-i18n="remainingQuota">Remaining quota</label>
+      <div class="quota-slider-row">
+        <input id="quota-slider" type="range" min="0" max="100" step="1" value="0"
+               aria-label="Remaining quota" data-i18n-aria="remainingQuota">
+        <span class="quota-percent-wrap">
+          <input id="quota-percent" type="number" min="0" max="100" step="1"
+                 inputmode="numeric" placeholder="—">
+          <span aria-hidden="true">%</span>
+        </span>
+        <button id="quota-clear" class="btn quota-clear" type="button" data-i18n="clearQuota">Clear</button>
+      </div>
+    </div>
+    <div class="quota-grid">
+      <div class="quota-field">
+        <label class="mono" for="quota-reset" data-i18n="weeklyReset">Weekly reset</label>
+        <input id="quota-reset" type="date">
+      </div>
+      <div class="quota-field">
+        <label class="mono" for="quota-extra" data-i18n="extraQuotaUsed">Extra quota used</label>
+        <span class="quota-percent-wrap quota-extra-wrap">
+          <input id="quota-extra" type="number" min="0" max="100" step="1"
+                 inputmode="numeric" placeholder="—">
+          <span aria-hidden="true">%</span>
+        </span>
+      </div>
+    </div>
+    <div class="quota-row">
+      <button id="quota-check" class="btn quota-ghost" type="button" data-i18n="checkQuota">Check quota on muse.ai ↗</button>
+      <span id="quota-updated" class="quota-updated"></span>
+    </div>
+    <div class="quota-divider"></div>
+    <div class="quota-field">
+      <label class="mono" for="proxy-url" data-i18n="routeLabel">Route · default: no proxy</label>
+      <input id="proxy-url" class="proxy-input" type="text" autocomplete="off"
+             spellcheck="false" placeholder="socks5://user:password@proxy.example:1080">
+    </div>
+    <div class="quota-grid">
+      <div class="quota-field">
+        <label class="mono" for="proxy-label" data-i18n="proxyLabelLabel">Label</label>
+        <input id="proxy-label" type="text" maxlength="40" autocomplete="off"
+               placeholder="VPN US" data-i18n-placeholder="proxyLabelPlaceholder">
+      </div>
+      <div class="quota-field">
+        <label class="mono" for="proxy-country" data-i18n="proxyCountryLabel">Country</label>
+        <input id="proxy-country" type="text" maxlength="56" autocomplete="off"
+               placeholder="US" data-i18n-placeholder="proxyCountryPlaceholder">
+      </div>
+    </div>
+    <p class="quota-warn" data-i18n="proxyWarn">If this proxy dies, the profile fails to load with a clear error — it never silently falls back to a direct connection. Leave the field empty for “No VPN”.</p>
+    <p id="quota-error" class="error quota-error" role="alert" hidden></p>
+    <div class="dialog-actions quota-actions">
+      <button id="quota-test-ip" class="btn" type="button" data-i18n="testIp">Test IP</button>
+      <span class="spacer"></span>
+      <button id="quota-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+      <button id="quota-save" class="btn primary" type="submit" data-i18n="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="community-dialog" class="dialog">
+  <p class="mono dialog-kicker" data-i18n="communityKicker">Community skill</p>
+  <h3 id="community-title"></h3>
+  <p data-i18n-html="communityDescHtml">This skill has <strong>not been reviewed</strong> by Rustiverse. The
+  install command still tells the target account's Muse to review its
+  safety and drop dangerous instructions, but the decision to install
+  is yours. Check the source link if in doubt.</p>
+  <p id="community-summary" class="dialog-summary"></p>
+  <p><button id="community-report" class="skill-source" type="button" data-i18n="reportSkill">Report this skill in Community ↗</button></p>
+  <div class="dialog-actions">
+    <button id="community-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+    <button id="community-confirm" class="btn primary" type="button" data-i18n="communityConfirm">Copy &amp; install anyway</button>
+  </div>
+</dialog>
+
+<dialog id="copy-dialog" class="dialog">
+  <p class="mono dialog-kicker" data-i18n="copyKicker">Copy manually</p>
+  <h3 data-i18n="copyTitle">Clipboard is not accessible</h3>
+  <p data-i18n="copyDesc">Copy this command manually, then paste and send it in the target
+  profile's Muse.</p>
+  <textarea id="copy-text" rows="9" readonly></textarea>
+  <div class="dialog-actions">
+    <button id="copy-close" class="btn primary" type="button" data-i18n="copyClose">Copied, open profile</button>
+  </div>
+</dialog>
+
+<dialog id="supporter-dialog" class="dialog supporter-dialog" role="dialog"
+        aria-labelledby="supporter-title" aria-describedby="supporter-lede">
+  <p class="mono dialog-kicker" data-i18n="supporterKicker">Supporter</p>
+  <h3 id="supporter-title" data-i18n="supporterTitle">More accounts, same Rustiverse</h3>
+  <p id="supporter-lede" data-i18n="supporterLede">Rustiverse is free with up to 3 account profiles. A supporter code raises only the account limit — every other feature stays open on every tier.</p>
+  <p id="supporter-status" class="supporter-status" role="status"></p>
+  <p id="supporter-limit-note" class="quota-warn" role="alert" hidden></p>
+  <div class="supporter-tiers">
+    <div class="supporter-tier" data-supporter-tier="0">
+      <span class="supporter-tier-name" data-i18n="supporterTierFree">Free</span>
+      <span class="supporter-tier-accounts" data-i18n="supporterTierFreeAccounts">3 accounts</span>
+    </div>
+    <div class="supporter-tier" data-supporter-tier="1">
+      <span class="supporter-tier-name" data-i18n="supporterTierSupporter">Supporter</span>
+      <span class="supporter-tier-accounts" data-i18n="supporterTierSupporterAccounts">8 accounts</span>
+    </div>
+    <div class="supporter-tier" data-supporter-tier="2">
+      <span class="supporter-tier-name" data-i18n="supporterTierUnlimited">Unlimited</span>
+      <span class="supporter-tier-accounts" data-i18n="supporterTierUnlimitedAccounts">No account limit</span>
+    </div>
+  </div>
+  <p data-i18n="supporterDonateText">How it works: 1) Make a voluntary donation of at least Rp10.000 via Saweria to support this open-source project. 2) Send your donation proof to Telegram @btwpay_id. 3) You receive a supporter code as a thank-you — enter it below. Donation and Telegram links open in your system browser, outside every Muse profile.</p>
+  <div class="supporter-donate">
+    <button id="supporter-donate-saweria" class="btn" type="button" data-i18n="supporterDonateSaweria">Donate via Saweria ↗</button>
+    <button id="supporter-telegram" class="btn" type="button" data-i18n="supporterTelegram">Telegram @btwpay_id ↗</button>
+  </div>
+  <form id="supporter-form" class="supporter-form">
+    <label class="mono supporter-code-label" for="supporter-code" data-i18n="supporterCodeLabel">Supporter code</label>
+    <div class="supporter-redeem">
+      <input id="supporter-code" class="dialog-input supporter-code" type="text"
+             autocomplete="off" autocapitalize="characters" spellcheck="false"
+             placeholder="RVS1-XXXX-XXXX-…" aria-label="Supporter code"
+             data-i18n-placeholder="supporterCodePlaceholder" data-i18n-aria="supporterCodeLabel">
+      <button id="supporter-redeem" class="btn primary" type="submit" data-i18n="supporterRedeem">Redeem code</button>
+    </div>
+  </form>
+  <p id="supporter-message" class="supporter-message" role="alert" hidden></p>
+  <p class="supporter-honest" data-i18n="supporterHonest">Honest terms: a supporter code is verified offline on this computer — there is no Rustiverse account or server, and the version you have will not be remotely disabled. There is no promise of updates forever. Keep your code somewhere safe; anyone holding it can redeem it.</p>
+  <div class="dialog-actions">
+    <button id="supporter-close" class="btn" type="button" data-i18n="close">Close</button>
+  </div>
+</dialog>
+
+<!-- Quick switcher Ctrl+K: overlay frontend lokal di atas area chat.
+     Webview profil disembunyikan Rust selama overlay terbuka
+     (set_overlay_mode, sama seperti modal) dan tampil lagi tanpa
+     reload. Sidebar tetap switcher utama yang selalu terlihat. -->
+<div id="quick-switcher" class="quick-switcher" hidden>
+  <div class="quick-card" role="dialog" aria-modal="true"
+       aria-labelledby="quick-title">
+    <p class="mono dialog-kicker" data-i18n="quickKicker">Switch account</p>
+    <h3 id="quick-title" data-i18n="quickTitle">Jump to an account — no reload</h3>
+    <input id="quick-input" class="quick-input" type="search" autocomplete="off"
+           placeholder="Type an account name…" aria-label="Type an account name"
+           data-i18n-placeholder="quickPlaceholder" data-i18n-aria="quickPlaceholder">
+    <div id="quick-list" class="quick-list" role="listbox"
+         aria-label="Account profiles" data-i18n-aria="profileListAria"></div>
+    <button id="quick-add" class="quick-add" type="button"></button>
+    <div class="quick-foot">
+      <span data-i18n="quickHintKeys">↑↓ choose · Enter switch · Esc close</span>
+      <span data-i18n="quickHintDraft">Open accounts keep their chat and draft.</span>
+    </div>
+  </div>
+</div>
+
+<script src="main.js"></script>
+</body>
+</html>

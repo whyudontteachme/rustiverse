@@ -1,0 +1,5 @@
+name: antislop
+title: Antislop Core Filter
+description: "Anti Slop: Rules for AI Coding Agents. Use when a task generates, edits, or reviews UI, web pages, user-facing copy, or code comments. Not for backend, data, infrastructure, or test-only work."
+category: Work and knowledge
+include_in_prompt: true

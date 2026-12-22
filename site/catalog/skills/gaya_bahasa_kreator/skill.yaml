@@ -1,0 +1,5 @@
+name: gaya_bahasa_kreator
+title: Gaya Bahasa Kreator
+description: Bakukan gaya bahasa khas pengguna (sapaan, nada, format caption, kata khas, yang dihindari) dalam berkas aturan, lalu terapkan konsisten di semua naskah/caption/balasan.
+category: Media
+include_in_prompt: true

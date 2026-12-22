@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "note": "Skills proven dangerous are listed here with a written reason and removed by tools/build_skill_catalog.py. Format: {\"id\":\"skill-id\",\"reason\":\"why, with evidence/date\"}. Empty is the normal state; do not add entries without evidence.",
+  "blocked": []
+}

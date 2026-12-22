@@ -12,8 +12,7 @@ import java.util.List;
 
 /**
  * Penyimpanan daftar profil akun (nama + id, TIDAK ada password) plus
- * metadata kuota manual & jalur proxy per profil. Kuota diisi
- * pengguna sendiri — aplikasi tidak membaca kuota dari muse.ai.
+ * metadata jalur proxy per profil.
  * Proxy disimpan apa adanya TANPA kredensial: URL proxy ber-user/password
  * ditolak saat disimpan (lihat Proxy), jadi tidak ada password proxy
  * yang pernah tersimpan di sini.
@@ -42,17 +41,10 @@ public final class Profiles {
     private static final String KEY_META = "profile_meta_json";
 
     /**
-     * Metadata per profil: kuota manual + rute proxy.
-     * quotaPercent/extraPercent null = belum diisi; resetDate ISO
-     * "yyyy-MM-dd" atau "" bila belum diisi; updatedAt epoch ms kapan
-     * kuota terakhir diubah pengguna (0 = belum pernah);
+     * Metadata per profil: rute proxy saja.
      * proxyUrl "" = tanpa proxy ("No VPN").
      */
     public static final class Meta {
-        public Integer quotaPercent;
-        public String resetDate = "";
-        public Integer extraPercent;
-        public long updatedAt;
         public String proxyUrl = "";
         public String proxyLabel = "";
         public String proxyCountry = "";
@@ -144,7 +136,7 @@ public final class Profiles {
         }
     }
 
-    /** Metadata kuota/proxy profil ini (objek kosong bila belum ada). */
+    /** Metadata proxy profil ini (objek kosong bila belum ada). */
     public static Meta meta(Context context, String id) {
         Meta meta = new Meta();
         try {
@@ -152,14 +144,7 @@ public final class Profiles {
                     prefs(context).getString(KEY_META, "{}"));
             JSONObject o = all.optJSONObject(id);
             if (o == null) return meta;
-            if (o.has("quotaPercent") && !o.isNull("quotaPercent")) {
-                meta.quotaPercent = o.optInt("quotaPercent");
-            }
-            meta.resetDate = o.optString("resetDate", "");
-            if (o.has("extraPercent") && !o.isNull("extraPercent")) {
-                meta.extraPercent = o.optInt("extraPercent");
-            }
-            meta.updatedAt = o.optLong("updatedAt", 0L);
+            // Kunci lama yang tidak dikenal diabaikan aman saat dibaca.
             meta.proxyUrl = o.optString("proxyUrl", "");
             meta.proxyLabel = o.optString("proxyLabel", "");
             meta.proxyCountry = o.optString("proxyCountry", "");
@@ -169,20 +154,12 @@ public final class Profiles {
         return meta;
     }
 
-    /** Simpan metadata kuota/proxy profil ini (lokal saja). */
+    /** Simpan metadata proxy profil ini (lokal saja). */
     public static void saveMeta(Context context, String id, Meta meta) {
         try {
             JSONObject all = new JSONObject(
                     prefs(context).getString(KEY_META, "{}"));
             JSONObject o = new JSONObject();
-            if (meta.quotaPercent != null) {
-                o.put("quotaPercent", meta.quotaPercent.intValue());
-            }
-            o.put("resetDate", meta.resetDate == null ? "" : meta.resetDate);
-            if (meta.extraPercent != null) {
-                o.put("extraPercent", meta.extraPercent.intValue());
-            }
-            o.put("updatedAt", meta.updatedAt);
             o.put("proxyUrl", meta.proxyUrl == null ? "" : meta.proxyUrl);
             o.put("proxyLabel", meta.proxyLabel == null ? "" : meta.proxyLabel);
             o.put("proxyCountry",
@@ -215,23 +192,6 @@ public final class Profiles {
         return best;
     }
 
-    /**
-     * Profil dengan sisa kuota terbanyak (yang kuotanya sudah diisi),
-     * atau null bila belum ada kuota yang diisi sama sekali.
-     */
-    public static Profile bestByQuota(Context context) {
-        Profile best = null;
-        int bestPercent = -1;
-        for (Profile p : load(context)) {
-            Integer percent = meta(context, p.id).quotaPercent;
-            if (percent != null && percent > bestPercent) {
-                bestPercent = percent;
-                best = p;
-            }
-        }
-        return best;
-    }
-
     public static void remove(Context context, String id) {
         List<Profile> list = load(context);
         List<Profile> kept = new ArrayList<>();
@@ -239,7 +199,7 @@ public final class Profiles {
             if (!p.id.equals(id)) kept.add(p);
         }
         save(context, kept);
-        // Metadata kuota/proxy profil yang dihapus ikut dibuang.
+        // Metadata proxy profil yang dihapus ikut dibuang.
         try {
             JSONObject all = new JSONObject(
                     prefs(context).getString(KEY_META, "{}"));

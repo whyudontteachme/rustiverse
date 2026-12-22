@@ -37,10 +37,9 @@
 //! di sidebar. Popup yang isinya ternyata unduhan (halaman belum
 //! termuat) ditutup lagi supaya tidak menyisakan tab kosong.
 //!
-//! v1.0 kuota manual + proxy per profil: persen sisa kuota, tanggal
-//! reset, dan kuota ekstra diisi pengguna sendiri (tidak ada scraping
-//! muse.ai); proxy http/socks5 opsional per profil dipasang ke
-//! webview profil + popup-nya lewat `WebviewBuilder::proxy_url`.
+//! v1.0 proxy per profil: proxy http/socks5 opsional per profil
+//! dipasang ke webview profil + popup-nya lewat
+//! `WebviewBuilder::proxy_url`.
 //! Default tanpa proxy. Proxy yang mati membuat halaman gagal dimuat
 //! (fail-closed), tidak pernah diam-diam jatuh ke koneksi langsung:
 //! proxy tersimpan yang tidak valid pun menolak membuat webview.
@@ -72,7 +71,8 @@ use tauri_plugin_deep_link::DeepLinkExt;
 const HOME_URL: &str = "https://muse.ai";
 const MAIN_LABEL: &str = "main";
 /// Lebar sidebar profil (px logis), harus sama dengan CSS frontend.
-/// v1.0 dilebarkan 272 -> 300 untuk bar kuota + label jalur proxy.
+/// 300px supaya nama profil panjang + label jalur proxy + tombol
+/// aksi baris tetap rapi untuk banyak akun.
 const SIDEBAR_WIDTH: f64 = 300.0;
 /// Tinggi toolbar konten di atas webview profil (px logis), sama dengan CSS.
 const TOOLBAR_HEIGHT: f64 = 48.0;
@@ -86,20 +86,9 @@ struct Profile {
     id: String,
     name: String,
     created_at_ms: u64,
-    /// Sisa kuota mingguan persen 0-100, diisi manual pengguna
-    ///. `None` = belum diisi; sidebar tanpa bar kuota.
-    #[serde(default)]
-    quota_percent: Option<u8>,
-    /// Tanggal reset kuota (ISO `YYYY-MM-DD` dari input date
-    /// frontend, boleh teks bebas pendek dari platform lain).
-    #[serde(default)]
-    quota_reset: String,
-    /// Kuota ekstra terpakai persen 0-100, manual. `None` = kosong.
-    #[serde(default)]
-    quota_extra_percent: Option<u8>,
-    /// Kapan field kuota terakhir diubah (ms epoch); 0 = belum pernah.
-    #[serde(default)]
-    quota_updated_at_ms: u64,
+    // Field lama yang sudah tidak dipakai di profiles.json versi
+    // sebelumnya diabaikan serde (unknown fields), jadi file lama
+    // tetap terbaca apa adanya tanpa migrasi.
     /// URL proxy profil ini (`http://`/`socks5://`, tervalidasi saat
     /// disimpan). Kosong = tanpa proxy (default, "No VPN"). Bisa
     /// memuat password: jangan pernah di-log atau dikirim utuh ke
@@ -123,10 +112,6 @@ impl std::fmt::Debug for Profile {
             .field("id", &self.id)
             .field("name", &self.name)
             .field("created_at_ms", &self.created_at_ms)
-            .field("quota_percent", &self.quota_percent)
-            .field("quota_reset", &self.quota_reset)
-            .field("quota_extra_percent", &self.quota_extra_percent)
-            .field("quota_updated_at_ms", &self.quota_updated_at_ms)
             .field("proxy_url", &proxy_display(&self.proxy_url))
             .field("proxy_label", &self.proxy_label)
             .field("proxy_country", &self.proxy_country)
@@ -144,10 +129,6 @@ struct ProfileView {
     active: bool,
     /// Webview profil sudah dibuat dan dipertahankan hidup.
     loaded: bool,
-    quota_percent: Option<u8>,
-    quota_reset: String,
-    quota_extra_percent: Option<u8>,
-    quota_updated_at_ms: u64,
     /// True bila profil ini punya proxy tersimpan.
     has_proxy: bool,
     /// Proxy tersamar untuk ditampilkan/di-prefill modal, mis.
@@ -308,18 +289,8 @@ fn with_profile_proxy<R: tauri::Runtime>(
     Ok(builder.proxy_url(url))
 }
 
-/// Validasi persen kuota dari frontend: kosong (`None`) boleh,
-/// selain itu integer 0-100.
-fn validate_quota_percent(value: Option<i64>) -> Result<Option<u8>, String> {
-    match value {
-        None => Ok(None),
-        Some(v) if (0..=100).contains(&v) => Ok(Some(v as u8)),
-        Some(_) => Err(err_code("quota_range")),
-    }
-}
-
-/// Validasi field teks pendek modal kuota/rute (tanggal reset, label,
-/// negara): dipangkas, tanpa karakter kontrol, panjang dibatasi.
+/// Validasi field teks pendek modal rute (label, negara):
+/// dipangkas, tanpa karakter kontrol, panjang dibatasi.
 fn validate_short_field(text: &str, max_chars: usize) -> Result<String, String> {
     let text = text.trim();
     if text.chars().any(|c| c.is_control()) {
@@ -963,10 +934,6 @@ fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> 
         color: rustiverse_core::avatar_color(&profile.id).to_string(),
         active: active_id == Some(profile.id.as_str()),
         loaded: app.get_webview(&webview_label(&profile.id)).is_some(),
-        quota_percent: profile.quota_percent,
-        quota_reset: profile.quota_reset.clone(),
-        quota_extra_percent: profile.quota_extra_percent,
-        quota_updated_at_ms: profile.quota_updated_at_ms,
         has_proxy: !profile.proxy_url.trim().is_empty(),
         proxy_display: proxy_display(&profile.proxy_url),
         proxy_label: profile.proxy_label.clone(),
@@ -1082,7 +1049,7 @@ fn open_popup(
             builder = builder.data_directory(dir);
         }
         // Popup memakai proxy yang sama dengan webview profilnya
-        //, jadi callback OAuth / cek kuota / tes IP keluar
+        //, jadi callback OAuth / tes IP keluar
         // lewat jalur akun ini juga. Proxy tersimpan yang tidak valid
         // membatalkan popup (fail-closed), bukan membuka popup
         // koneksi langsung diam-diam.
@@ -1571,10 +1538,6 @@ fn add_profile(
         id: rustiverse_core::make_profile_id(now_ms(), random_u64()),
         name,
         created_at_ms: now_ms(),
-        quota_percent: None,
-        quota_reset: String::new(),
-        quota_extra_percent: None,
-        quota_updated_at_ms: 0,
         proxy_url: String::new(),
         proxy_label: String::new(),
         proxy_country: String::new(),
@@ -1683,8 +1646,8 @@ fn recreate_profile_webview(app: &AppHandle, profile_id: &str) {
     });
 }
 
-/// Simpan kuota manual + rute proxy satu profil dari modal gabungan
-/// frontend. `proxy_url` dari frontend bisa berupa:
+/// Simpan rute proxy satu profil dari modal rute frontend.
+/// `proxy_url` dari frontend bisa berupa:
 /// kosong (hapus proxy / No VPN), bentuk tersamar yang sama persis
 /// dengan yang dikirim `proxy_display` (proxy lama dipertahankan,
 /// password tidak perlu diketik ulang), atau URL proxy baru utuh
@@ -1693,25 +1656,15 @@ fn recreate_profile_webview(app: &AppHandle, profile_id: &str) {
 /// titik-titik. Bila proxy berubah dan webview profil ini hidup,
 /// popup-nya ditutup dan webview-nya dibuat ulang dengan sesi yang
 /// sama; profil lain tidak disentuh.
-// Argumen command Tauri dipetakan 1:1 dari payload frontend, jadi
-// jumlahnya mengikuti field modal; mengelompokkan ke struct hanya
-// memindah daftar yang sama ke tempat lain.
-#[allow(clippy::too_many_arguments)]
 #[tauri::command]
-async fn update_profile_quota_route(
+async fn update_profile_route(
     app: AppHandle,
     store: State<'_, ProfileStore>,
     id: String,
-    quota_percent: Option<i64>,
-    quota_reset: String,
-    quota_extra_percent: Option<i64>,
     proxy_url: String,
     proxy_label: String,
     proxy_country: String,
 ) -> Result<ProfileView, String> {
-    let quota_percent = validate_quota_percent(quota_percent)?;
-    let quota_extra_percent = validate_quota_percent(quota_extra_percent)?;
-    let quota_reset = validate_short_field(&quota_reset, 40)?;
     let proxy_label = validate_short_field(&proxy_label, 40)?;
     let proxy_country = validate_short_field(&proxy_country, 56)?;
 
@@ -1732,21 +1685,12 @@ async fn update_profile_quota_route(
         } else {
             proxy_url_string(&validate_proxy_url(proxy_input)?)
         };
-        let quota_changed = current.quota_percent != quota_percent
-            || current.quota_reset != quota_reset
-            || current.quota_extra_percent != quota_extra_percent;
         let proxy_changed = current.proxy_url != new_proxy_url;
 
         // Mutasi salinan dulu, simpan, baru ganti state di memori:
         // gagal tulis tidak meninggalkan state setengah berubah.
         let mut next = profiles.clone();
         let profile = &mut next[pos];
-        profile.quota_percent = quota_percent;
-        profile.quota_reset = quota_reset;
-        profile.quota_extra_percent = quota_extra_percent;
-        if quota_changed {
-            profile.quota_updated_at_ms = now_ms();
-        }
         profile.proxy_url = new_proxy_url;
         profile.proxy_label = proxy_label;
         profile.proxy_country = proxy_country;
@@ -1758,7 +1702,7 @@ async fn update_profile_quota_route(
 
     if proxy_changed {
         // Popup lama masih memakai proxy lama: tutup. Popup berikutnya
-        // (connect/cek kuota/tes IP) dibuat dengan proxy baru.
+        // (connect/tes IP) dibuat dengan proxy baru.
         close_popup_for(&app, &updated.id);
         if let Some(webview) = app.get_webview(&webview_label(&updated.id)) {
             let _ = webview.close();
@@ -1769,12 +1713,11 @@ async fn update_profile_quota_route(
     Ok(profile_view(&app, &updated, active_id(&app).as_deref()))
 }
 
-/// URL yang boleh dibuka sebagai tab popup profil dari modal kuota/
-/// rute: hanya halaman pengaturan muse.ai (cek kuota) dan halaman
-/// cek IP ipapi.co (tes IP, menampilkan IP + negara tanpa API key).
-/// Allowlist persis host+path https tanpa kredensial/query/fragment,
-/// jadi command ini tidak bisa dipakai membuka alamat bebas di sesi
-/// profil.
+/// URL yang boleh dibuka sebagai tab popup profil dari modal rute:
+/// hanya halaman cek IP ipapi.co (tes IP, menampilkan IP + negara
+/// tanpa API key). Allowlist persis host+path https tanpa
+/// kredensial/query/fragment, jadi command ini tidak bisa dipakai
+/// membuka alamat bebas di sesi profil.
 fn validate_profile_popup_url(text: &str) -> Result<tauri::Url, String> {
     let url: tauri::Url = text.parse().map_err(|_| err_code("popup_url_rejected"))?;
     let allowed = url.scheme() == "https"
@@ -1784,7 +1727,6 @@ fn validate_profile_popup_url(text: &str) -> Result<tauri::Url, String> {
         && url.query().is_none()
         && url.fragment().is_none()
         && match url.host_str() {
-            Some("muse.ai") => matches!(url.path(), "/subscriptions" | "/subscriptions/"),
             Some("ipapi.co") => matches!(url.path(), "/json" | "/json/"),
             _ => false,
         };
@@ -1795,7 +1737,7 @@ fn validate_profile_popup_url(text: &str) -> Result<tauri::Url, String> {
     }
 }
 
-/// Buka URL allowlist (cek kuota / tes IP) sebagai tab popup profil
+/// Buka URL allowlist (tes IP) sebagai tab popup profil
 /// ini: profilnya diaktifkan dulu supaya popup terlihat, popup memakai
 /// sesi + proxy profil yang sama, halaman Muse di belakang utuh.
 #[tauri::command]
@@ -2194,7 +2136,7 @@ pub fn run() {
             add_profile,
             rename_profile,
             open_profile,
-            update_profile_quota_route,
+            update_profile_route,
             open_profile_popup_url,
             delete_profile,
             webview_nav,
@@ -2440,18 +2382,9 @@ mod tests {
     }
 
     #[test]
-    fn quota_percent_validation() {
-        assert_eq!(validate_quota_percent(None).unwrap(), None);
-        assert_eq!(validate_quota_percent(Some(0)).unwrap(), Some(0));
-        assert_eq!(validate_quota_percent(Some(100)).unwrap(), Some(100));
-        assert!(validate_quota_percent(Some(101)).is_err());
-        assert!(validate_quota_percent(Some(-1)).is_err());
-    }
-
-    #[test]
     fn profile_popup_url_allowlist_only() {
-        assert!(validate_profile_popup_url("https://muse.ai/subscriptions").is_ok());
         assert!(validate_profile_popup_url("https://ipapi.co/json/").is_ok());
+        assert!(validate_profile_popup_url("https://ipapi.co/json").is_ok());
         for text in [
             "https://muse.ai/",
             "https://muse.ai/settings?x=1",
@@ -2468,13 +2401,20 @@ mod tests {
     }
 
     #[test]
-    fn old_profiles_json_without_quota_proxy_fields_still_loads() {
-        // profiles.json v1.0 ke bawah: hanya id/name/created_at_ms.
+    fn old_profiles_json_still_loads() {
+        // profiles.json lama: hanya id/name/created_at_ms.
         let profiles: Vec<Profile> =
             serde_json::from_str(r#"[{"id":"rv1","name":"Kerja","created_at_ms":123}]"#).unwrap();
-        assert_eq!(profiles[0].quota_percent, None);
-        assert_eq!(profiles[0].quota_reset, "");
         assert_eq!(profiles[0].proxy_url, "");
+        // profiles.json dengan field lama yang sudah tidak dipakai:
+        // field tak dikenal diabaikan serde, profil + proxy tetap utuh.
+        let profiles: Vec<Profile> = serde_json::from_str(
+            r#"[{"id":"rv1","name":"Kerja","created_at_ms":123,"legacy_percent":42,"legacy_reset":"2026-12-28","legacy_extra_percent":7,"legacy_updated_at_ms":999,"proxy_url":"socks5://proxy.example:1080","proxy_label":"VPN US","proxy_country":"US"}]"#,
+        )
+        .unwrap();
+        assert_eq!(profiles[0].name, "Kerja");
+        assert_eq!(profiles[0].proxy_url, "socks5://proxy.example:1080");
+        assert_eq!(profiles[0].proxy_label, "VPN US");
         // Debug tidak membocorkan password proxy.
         let mut profile = profiles[0].clone();
         profile.proxy_url = "socks5://user:secret@proxy.example:1080".to_string();

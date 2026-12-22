@@ -11,7 +11,7 @@
     "allow-add-profile",
     "allow-rename-profile",
     "allow-open-profile",
-    "allow-update-profile-quota-route",
+    "allow-update-profile-route",
     "allow-open-profile-popup-url",
     "allow-delete-profile",
     "allow-webview-nav",

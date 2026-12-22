@@ -82,9 +82,8 @@ final class Theme {
     final int accent;       // --accent (tombol utama)
     final int accentInk;    // --accent-ink (teks di atas accent)
     final int accentSoft;   // --accent-soft (label mono, tautan aksen)
-    final int bar;          // --bar (bar kuota sehat)
-    final int barTrack;     // --bar-track
-    final int low;          // --low (kuota <20% + destruktif)
+    final int bar;          // --bar (tint progress muat halaman)
+    final int low;          // --low (destruktif/peringatan)
     final int activeBg;     // --active-bg (kartu/baris aktif)
     final int warnBg;
     final int warnBorder;
@@ -113,7 +112,7 @@ final class Theme {
 
     private Theme(String id, boolean dark, int bg, int bgDeep, int surface,
                   int text, int muted, int border, int accent, int accentInk,
-                  int accentSoft, int bar, int barTrack, int low, int activeBg,
+                  int accentSoft, int bar, int low, int activeBg,
                   int warnBg, int warnBorder, int warnText, int badgeBg,
                   int badgeInk, int headerText, int headerAccent,
                   int toggleTrack, int toggleOff, int logo1, int logo2,
@@ -132,7 +131,6 @@ final class Theme {
         this.accentInk = accentInk;
         this.accentSoft = accentSoft;
         this.bar = bar;
-        this.barTrack = barTrack;
         this.low = low;
         this.activeBg = activeBg;
         this.warnBg = warnBg;
@@ -233,7 +231,7 @@ final class Theme {
                 dark ? BORDER_DARK : BORDER_LIGHT,
                 TEAL, Color.WHITE,
                 dark ? c("#7ED3B2") : TEAL_DARK,
-                TEAL, Color.argb(46, 0x0E, 0x7C, 0x6B),
+                TEAL,
                 dark ? c("#FF9E57") : c("#B3261E"),
                 dark ? c("#1E3A30") : c("#E2F2EA"),
                 dark ? WARN_BG_DARK : WARN_BG, WARN_BORDER,
@@ -254,7 +252,7 @@ final class Theme {
                 c("#F6E7CC"), c("#EFD3A7"), c("#FFF9ED"),
                 c("#3A2313"), c("#6E4B32"), c("#D8B98C"),
                 c("#9A3F22"), c("#FFFFFF"), c("#8A3A1E"),
-                c("#9A3F22"), Color.argb(46, 0x9A, 0x3F, 0x22),
+                c("#9A3F22"),
                 c("#B3261E"), Color.argb(31, 0x9A, 0x3F, 0x22),
                 c("#FDF0DC"), c("#D9A441"), c("#6B3A08"),
                 c("#9A3F22"), c("#FFFFFF"),
@@ -276,7 +274,7 @@ final class Theme {
                 c("#120E2E"), c("#0A0620"), c("#1F1849"),
                 c("#F1EEFF"), c("#BDB6E6"), c("#3D3478"),
                 c("#6D4DE0"), c("#FFFFFF"), c("#4DE3FF"),
-                c("#4DE3FF"), Color.argb(46, 0x4D, 0xE3, 0xFF),
+                c("#4DE3FF"),
                 c("#FF9E57"), Color.argb(56, 0x6D, 0x4D, 0xE0),
                 c("#3A2A12"), c("#D9A441"), c("#FFD9A0"),
                 c("#6D4DE0"), c("#FFFFFF"),
@@ -297,7 +295,7 @@ final class Theme {
                 c("#0A0A0A"), c("#000000"), c("#171717"),
                 c("#F5F5F5"), c("#B8B8B8"), c("#383838"),
                 c("#B6F09C"), c("#0A0A0A"), c("#B6F09C"),
-                c("#B6F09C"), Color.argb(41, 0xFF, 0xFF, 0xFF),
+                c("#B6F09C"),
                 c("#FF6B57"), Color.argb(23, 0xFF, 0xFF, 0xFF),
                 c("#2A1A12"), c("#8A4B2A"), c("#FFC4A3"),
                 c("#B6F09C"), c("#0A0A0A"),

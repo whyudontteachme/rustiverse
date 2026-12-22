@@ -48,13 +48,8 @@
                placeholder="Search profile or tag" aria-label="Search profile or tag"
                data-i18n-placeholder="searchProfilePlaceholder" data-i18n-aria="searchProfilePlaceholder">
       </label>
-      <button id="sort-quota" class="sort-chip" type="button" aria-pressed="false"
-              title="Sort by remaining quota" data-i18n-title="sortQuotaTitle">
-        <span aria-hidden="true">⇅</span> <span data-i18n="sortQuota">Remaining quota</span>
-      </button>
     </div>
     <nav id="profiles" aria-live="polite" aria-label="Account profile list" data-i18n-aria="profileListAria"></nav>
-    <button id="use-best" class="best-btn" type="button" disabled>⚡ Use best account</button>
 
     <div class="add-wrap">
       <button id="add-toggle" class="add-toggle" type="button"
@@ -331,71 +326,39 @@
   </form>
 </dialog>
 
-<dialog id="quota-dialog" class="dialog quota-dialog" role="dialog"
-        aria-labelledby="quota-title" aria-describedby="quota-desc">
-  <p class="mono dialog-kicker" data-i18n="quotaKicker">Quota &amp; route</p>
+<dialog id="route-dialog" class="dialog route-dialog" role="dialog"
+        aria-labelledby="route-title" aria-describedby="route-desc">
+  <p class="mono dialog-kicker" data-i18n="routeKicker">Route &amp; proxy</p>
   <div class="delete-head">
-    <span id="quota-avatar" class="avatar delete-avatar" aria-hidden="true"></span>
-    <h3 id="quota-title"></h3>
+    <span id="route-avatar" class="avatar delete-avatar" aria-hidden="true"></span>
+    <h3 id="route-title"></h3>
   </div>
-  <p id="quota-desc" data-i18n="quotaDialogSub">Quota is typed in by you; “Check quota” opens this profile's muse.ai usage page in a popup tab.</p>
-  <form id="quota-form">
-    <div class="quota-field">
-      <label class="mono" for="quota-percent" data-i18n="remainingQuota">Remaining quota</label>
-      <div class="quota-slider-row">
-        <input id="quota-slider" type="range" min="0" max="100" step="1" value="0"
-               aria-label="Remaining quota" data-i18n-aria="remainingQuota">
-        <span class="quota-percent-wrap">
-          <input id="quota-percent" type="number" min="0" max="100" step="1"
-                 inputmode="numeric" placeholder="—">
-          <span aria-hidden="true">%</span>
-        </span>
-        <button id="quota-clear" class="btn quota-clear" type="button" data-i18n="clearQuota">Clear</button>
-      </div>
-    </div>
-    <div class="quota-grid">
-      <div class="quota-field">
-        <label class="mono" for="quota-reset" data-i18n="weeklyReset">Weekly reset</label>
-        <input id="quota-reset" type="date">
-      </div>
-      <div class="quota-field">
-        <label class="mono" for="quota-extra" data-i18n="extraQuotaUsed">Extra quota used</label>
-        <span class="quota-percent-wrap quota-extra-wrap">
-          <input id="quota-extra" type="number" min="0" max="100" step="1"
-                 inputmode="numeric" placeholder="—">
-          <span aria-hidden="true">%</span>
-        </span>
-      </div>
-    </div>
-    <div class="quota-row">
-      <button id="quota-check" class="btn quota-ghost" type="button" data-i18n="checkQuota">Check quota on muse.ai ↗</button>
-      <span id="quota-updated" class="quota-updated"></span>
-    </div>
-    <div class="quota-divider"></div>
-    <div class="quota-field">
+  <p id="route-desc" data-i18n="routeDialogSub">Set this profile's proxy route. Leave it empty for a direct connection (the default). "Test IP" opens ipapi.co in this profile's popup tab so you can see which IP and country it exits from.</p>
+  <form id="route-form">
+    <div class="route-field">
       <label class="mono" for="proxy-url" data-i18n="routeLabel">Route · default: no proxy</label>
       <input id="proxy-url" class="proxy-input" type="text" autocomplete="off"
              spellcheck="false" placeholder="socks5://user:password@proxy.example:1080">
     </div>
-    <div class="quota-grid">
-      <div class="quota-field">
+    <div class="route-grid">
+      <div class="route-field">
         <label class="mono" for="proxy-label" data-i18n="proxyLabelLabel">Label</label>
         <input id="proxy-label" type="text" maxlength="40" autocomplete="off"
                placeholder="VPN US" data-i18n-placeholder="proxyLabelPlaceholder">
       </div>
-      <div class="quota-field">
+      <div class="route-field">
         <label class="mono" for="proxy-country" data-i18n="proxyCountryLabel">Country</label>
         <input id="proxy-country" type="text" maxlength="56" autocomplete="off"
                placeholder="US" data-i18n-placeholder="proxyCountryPlaceholder">
       </div>
     </div>
-    <p class="quota-warn" data-i18n="proxyWarn">If this proxy dies, the profile fails to load with a clear error — it never silently falls back to a direct connection. Leave the field empty for “No VPN”.</p>
-    <p id="quota-error" class="error quota-error" role="alert" hidden></p>
-    <div class="dialog-actions quota-actions">
-      <button id="quota-test-ip" class="btn" type="button" data-i18n="testIp">Test IP</button>
+    <p class="dialog-warn" data-i18n="proxyWarn">If this proxy dies, the profile fails to load with a clear error — it never silently falls back to a direct connection. Leave the field empty for “No VPN”.</p>
+    <p id="route-error" class="error route-error" role="alert" hidden></p>
+    <div class="dialog-actions route-actions">
+      <button id="route-test-ip" class="btn" type="button" data-i18n="testIp">Test IP</button>
       <span class="spacer"></span>
-      <button id="quota-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
-      <button id="quota-save" class="btn primary" type="submit" data-i18n="save">Save</button>
+      <button id="route-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+      <button id="route-save" class="btn primary" type="submit" data-i18n="save">Save</button>
     </div>
   </form>
 </dialog>
@@ -432,7 +395,7 @@
   <h3 id="supporter-title" data-i18n="supporterTitle">More accounts, same Rustiverse</h3>
   <p id="supporter-lede" data-i18n="supporterLede">Rustiverse is free with up to 3 account profiles. A supporter code raises only the account limit — every other feature stays open on every tier.</p>
   <p id="supporter-status" class="supporter-status" role="status"></p>
-  <p id="supporter-limit-note" class="quota-warn" role="alert" hidden></p>
+  <p id="supporter-limit-note" class="dialog-warn" role="alert" hidden></p>
   <div class="supporter-tiers">
     <div class="supporter-tier" data-supporter-tier="0">
       <span class="supporter-tier-name" data-i18n="supporterTierFree">Free</span>

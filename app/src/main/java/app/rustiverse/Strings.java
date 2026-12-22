@@ -278,11 +278,8 @@ final class Strings {
                 "Open accounts switch without reloading — chat and draft stay put.",
                 "Akun yang terbuka pindah tanpa muat ulang — chat dan draft tetap.");
         put("switcher_search_hint", "Search accounts\u2026", "Cari akun\u2026");
-        put("switcher_sort_recent", "Recent", "Terakhir dipakai");
-        put("switcher_sort_quota", "Most quota", "Kuota terbanyak");
         put("pill_active", "ACTIVE", "AKTIF");
         put("pill_open", "OPEN", "TERBUKA");
-        put("pill_most_quota", "MOST QUOTA", "KUOTA TERBANYAK");
         put("switcher_add_account", "+ Add account", "+ Tambah akun");
         put("switcher_supporter_row",
                 "%1$d of %2$d free accounts used — supporter raises the limit",
@@ -650,50 +647,16 @@ final class Strings {
         put("theme_mono_ink_short", "Ink", "Tinta");
         put("theme_cd", "Theme %1$s", "Tema %1$s");
 
-        // --- Kuota manual + rute proxy per profil ---
+        // --- Pencarian profil + rute proxy per profil ---
         put("search_profile_hint", "Search profile or tag\u2026",
                 "Cari profil atau label\u2026");
-        put("sort_quota", "\u21c5 Remaining quota", "\u21c5 Sisa kuota");
-        put("sort_name", "\u21c5 Name", "\u21c5 Nama");
-        put("sort_cd", "Sort order, tap to change",
-                "Urutan daftar, ketuk untuk mengganti");
-        put("use_best", "\u26a1 Use best account \u00b7 %1$s %2$d%%",
-                "\u26a1 Pakai akun terbaik \u00b7 %1$s %2$d%%");
         put("no_vpn", "\u25cb Direct", "\u25cb Langsung");
-        put("quota_not_set", "Quota not set", "Kuota belum diisi");
-        put("low_tag", "LOW", "RENDAH");
-        put("quota_route_button", "Quota & route", "Kuota & jalur");
-        put("quota_route_cd", "Edit quota and route for %1$s",
-                "Ubah kuota dan jalur %1$s");
-        put("detail_reset", "Weekly quota resets %1$s",
-                "Kuota mingguan reset %1$s");
-        put("detail_extra", "Extra quota: %1$d%% used",
-                "Kuota ekstra: %1$d%% terpakai");
-        put("detail_updated", "updated %1$s", "diperbarui %1$s");
-        put("updated_just_now", "just now", "baru saja");
-        put("updated_minutes", "%1$d min ago", "%1$d mnt lalu");
-        put("updated_hours", "%1$d h ago", "%1$d jam lalu");
-        put("updated_days", "%1$d d ago", "%1$d hari lalu");
+        put("route_button", "Route", "Jalur");
+        put("route_cd", "Edit route for %1$s", "Ubah jalur %1$s");
         put("no_search_results", "No profiles match \"%1$s\".",
                 "Tidak ada profil yang cocok dengan \"%1$s\".");
-        put("quota_dialog_title", "%1$s \u2014 quota & route",
-                "%1$s \u2014 kuota & jalur");
-        put("quota_dialog_sub",
-                "Quota is typed in by you; \u201cCheck quota\u201d opens this "
-                        + "profile's muse.ai subscription settings page in a popup tab.",
-                "Kuota diisi manual olehmu; \u201cCek kuota\u201d membuka "
-                        + "halaman pengaturan langganan muse.ai profil ini di tab popup.");
-        put("remaining_quota_label", "REMAINING QUOTA", "SISA KUOTA");
-        put("quota_set_checkbox", "Set remaining quota", "Isi sisa kuota");
-        put("weekly_reset_label", "WEEKLY RESET", "RESET MINGGUAN");
-        put("reset_not_set", "Not set", "Belum diisi");
-        put("clear_button", "Clear", "Hapus");
-        put("extra_label", "EXTRA QUOTA USED (%)",
-                "KUOTA EKSTRA TERPAKAI (%)");
-        put("extra_hint", "0\u2013100, empty = not set",
-                "0\u2013100, kosong = belum diisi");
-        put("check_quota_button", "Check quota on muse.ai \u2197",
-                "Cek kuota di muse.ai \u2197");
+        put("route_dialog_title", "%1$s \u2014 route",
+                "%1$s \u2014 jalur");
         put("route_label", "ROUTE \u00b7 DEFAULT: NO PROXY",
                 "JALUR \u00b7 DEFAULT: TANPA PROXY");
         put("proxy_hint",
@@ -740,14 +703,6 @@ final class Strings {
                         + "ber-proxy akan minta izin dulu sebelum dibuka langsung.");
         put("test_ip_button", "Test IP", "Tes IP");
         put("save_button", "Save", "Simpan");
-        put("quota_invalid",
-                "Remaining quota must be a whole number from 0 to 100.",
-                "Sisa kuota harus bilangan bulat 0 sampai 100.");
-        put("extra_invalid",
-                "Extra quota used must be a whole number from 0 to 100, "
-                        + "or empty.",
-                "Kuota ekstra terpakai harus bilangan bulat 0 sampai 100, "
-                        + "atau kosong.");
         put("proxy_error_scheme",
                 "Proxy must start with http:// or socks5://.",
                 "Proxy harus diawali http:// atau socks5://.");
@@ -784,11 +739,11 @@ final class Strings {
         put("proxy_invalid_message",
                 "The proxy saved for profile \"%1$s\" is not valid, so it "
                         + "was not applied. Opening it now would connect "
-                        + "directly, without the proxy. Fix it in Quota & route.",
+                        + "directly, without the proxy. Fix it in Route.",
                 "Proxy tersimpan untuk profil \"%1$s\" tidak valid, jadi "
                         + "tidak diterapkan. Membukanya sekarang berarti "
                         + "koneksi langsung, tanpa proxy. Perbaiki di "
-                        + "Kuota & jalur.");
+                        + "Jalur.");
         put("proxy_failed_title", "Could not apply proxy",
                 "Proxy gagal diterapkan");
         put("proxy_failed_message",
@@ -802,8 +757,8 @@ final class Strings {
                         + "sebelumnya.");
         put("open_direct_anyway", "Open anyway", "Tetap buka");
         put("go_back", "Go back", "Kembali");
-        put("quota_saved_toast", "Quota & route saved for \"%1$s\".",
-                "Kuota & jalur \"%1$s\" tersimpan.");
+        put("route_saved_toast", "Route saved for \"%1$s\".",
+                "Jalur \"%1$s\" tersimpan.");
 
         // --- Supporter: batas jumlah profil saja, fitur lain terbuka ---
         put("supporter_open_button", "Support Rustiverse \u203a",
@@ -840,10 +795,10 @@ final class Strings {
         put("supporter_current_marker", "Current", "Saat ini");
         put("supporter_all_features",
                 "Every other feature stays open on every tier \u2014 "
-                        + "themes, quota, proxy routes, and the skill "
+                        + "themes, proxy routes, and the skill "
                         + "catalog. Only the number of profiles differs.",
                 "Semua fitur lain tetap terbuka di semua tier \u2014 "
-                        + "tema, kuota, jalur proxy, dan katalog skill. "
+                        + "tema, jalur proxy, dan katalog skill. "
                         + "Yang berbeda hanya jumlah profilnya.");
         put("supporter_honest",
                 "A supporter code is a thank-you for donating, checked "

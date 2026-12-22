@@ -74,9 +74,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     private ScrollView switcherScroll;
     private int switcherMaxListHeight;
     private EditText switcherSearch;
-    private Button switcherSortRecent;
-    private Button switcherSortQuota;
-    private boolean switcherSortByQuota;
     private String switcherQuery = "";
     // Tab popup di dalam profil: overlay di atas halaman Muse,
     // WebView anak dengan profil AndroidX yang sama (sesi/cookie sama),
@@ -167,7 +164,7 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         headerTitle.setSingleLine(true);
         headerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         headerLabels.addView(headerTitle);
-        // Sub-header: persen kuota + label jalur profil aktif.
+        // Sub-header: label jalur profil aktif.
         headerSub = new TextView(this);
         headerSub.setTextColor(theme.headerAccent);
         headerSub.setTextSize(11);
@@ -298,7 +295,7 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     /**
      * Tampilkan profil yang rutenya sudah diterapkan: ambil WebView
      * keep-alive-nya dari pool, pasang bertumpuk, segarkan header, dan
-     * buka popup tujuan bila diminta (Check quota / Test IP, v1.0).
+     * buka popup tujuan bila diminta (Test IP, v1.0).
      */
     private void showProfile(String profileId, String webViewProfile) {
         entry = WebViewPool.obtain(this, profileId, webViewProfile, this);
@@ -372,11 +369,8 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         headerAvatarText.setText(RustCore.initials(currentProfileName));
         headerTitle.setText(currentProfileName);
         Profiles.Meta meta = Profiles.meta(this, currentProfileId);
-        String route = meta.routeLabel(this);
-        headerSub.setText(meta.quotaPercent != null
-                ? meta.quotaPercent + "% · " + route : route);
-        headerSub.setTextColor(meta.quotaPercent != null
-                && meta.quotaPercent < 20 ? theme.low : theme.headerAccent);
+        headerSub.setText(meta.routeLabel(this));
+        headerSub.setTextColor(theme.headerAccent);
         switcherGroup.setContentDescription(
                 Strings.f(this, "switcher_cd", currentProfileName));
     }
@@ -447,8 +441,8 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         hint.setPadding(0, dp(4), 0, dp(8));
         sheet.addView(hint);
 
-        // Pencarian hanya bila akun > 4; urutan Recent (bawaan) atau
-        // kuota terbanyak. Keduanya menyaring daftar yang sama.
+        // Pencarian hanya bila akun > 4 (berguna saat akun banyak);
+        // urutan daftar: aktif di atas, lalu terakhir dipakai.
         switcherSearch = new EditText(this);
         switcherSearch.setHint(Strings.t(this, "switcher_search_hint"));
         switcherSearch.setTextColor(theme.text);
@@ -470,20 +464,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         });
         sheet.addView(switcherSearch, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout sortRow = new LinearLayout(this);
-        sortRow.setOrientation(LinearLayout.HORIZONTAL);
-        sortRow.setPadding(0, dp(8), 0, dp(4));
-        switcherSortRecent = sortChip(Strings.t(this, "switcher_sort_recent"),
-                false);
-        switcherSortQuota = sortChip(Strings.t(this, "switcher_sort_quota"),
-                true);
-        sortRow.addView(switcherSortRecent);
-        LinearLayout.LayoutParams quotaParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        quotaParams.leftMargin = dp(8);
-        sortRow.addView(switcherSortQuota, quotaParams);
-        sheet.addView(sortRow);
 
         ScrollView scroll = new ScrollView(this);
         switcherList = new LinearLayout(this);
@@ -530,32 +510,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         switcherOverlay.addView(sheet, sheetParams);
     }
 
-    private Button sortChip(String text, boolean byQuota) {
-        Button chip = new Button(this);
-        chip.setText(text);
-        chip.setAllCaps(false);
-        chip.setTextSize(13);
-        chip.setTypeface(Typeface.DEFAULT_BOLD);
-        chip.setMinimumHeight(dp(48));
-        chip.setOnClickListener(v -> {
-            switcherSortByQuota = byQuota;
-            renderSwitcherList();
-        });
-        return chip;
-    }
-
-    private void styleSortChips() {
-        for (Button chip : new Button[]{switcherSortRecent, switcherSortQuota}) {
-            boolean selected = (chip == switcherSortQuota) == switcherSortByQuota;
-            chip.setTextColor(selected ? theme.accentInk : theme.text);
-            chip.setBackground(selected
-                    ? theme.filled(theme.accent, 999, this)
-                    : theme.surface(999, this));
-            chip.setContentDescription(chip.getText()
-                    + (selected ? " ✓" : ""));
-        }
-    }
-
     private void showSwitcher() {
         List<Profiles.Profile> profiles = Profiles.load(this);
         switcherSearch.setVisibility(profiles.size() > 4
@@ -572,17 +526,15 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     }
 
     /**
-     * Isi sheet: akun aktif selalu di atas, lalu urutan Recent
-     * (terakhir dipakai) atau kuota terbanyak; pencarian menyaring
-     * nama. Baris terakhir tambah akun / supporter, tidak pernah
-     * jalan buntu. Status OPEN dibaca dari pool yang sama.
+     * Isi sheet: akun aktif selalu di atas, lalu urutan terakhir
+     * dipakai; pencarian menyaring nama. Baris terakhir tambah akun /
+     * supporter, tidak pernah jalan buntu. Status OPEN dibaca dari
+     * pool yang sama.
      */
     private void renderSwitcherList() {
         if (switcherList == null) return;
-        styleSortChips();
         switcherList.removeAllViews();
         List<Profiles.Profile> profiles = Profiles.load(this);
-        Profiles.Profile best = Profiles.bestByQuota(this);
         String query = switcherQuery.trim().toLowerCase(java.util.Locale.ROOT);
         java.util.List<Profiles.Profile> visible = new java.util.ArrayList<>();
         for (Profiles.Profile p : profiles) {
@@ -595,20 +547,11 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             boolean aActive = a.id.equals(currentProfileId);
             boolean bActive = b.id.equals(currentProfileId);
             if (aActive != bActive) return aActive ? -1 : 1;
-            if (switcherSortByQuota) {
-                Integer qa = Profiles.meta(this, a.id).quotaPercent;
-                Integer qb = Profiles.meta(this, b.id).quotaPercent;
-                if (qa == null && qb == null) return 0;
-                if (qa == null) return 1;
-                if (qb == null) return -1;
-                return Integer.compare(qb, qa);
-            }
             return Long.compare(Profiles.lastUsed(this, b.id),
                     Profiles.lastUsed(this, a.id));
         });
         for (Profiles.Profile p : visible) {
-            switcherList.addView(switcherRow(p,
-                    best != null && best.id.equals(p.id)));
+            switcherList.addView(switcherRow(p));
         }
         if (visible.isEmpty()) {
             TextView none = new TextView(this);
@@ -678,7 +621,7 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         return pill;
     }
 
-    private View switcherRow(Profiles.Profile p, boolean mostQuota) {
+    private View switcherRow(Profiles.Profile p) {
         boolean active = p.id.equals(currentProfileId);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -711,46 +654,24 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         name.setTextColor(theme.text);
         name.setTextSize(16);
         name.setTypeface(Typeface.DEFAULT_BOLD);
-        // Nama panjang utuh sampai 2 baris, tidak dimakan pill/persen.
+        // Nama panjang utuh sampai 2 baris, tidak dimakan pill.
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(name);
         // Sub-baris switcher: label jalur + status sesi.
         Profiles.Meta meta = Profiles.meta(this, p.id);
         TextView sub = new TextView(this);
-        sub.setText(meta.routeLabel(this)
-                + (meta.quotaPercent != null
-                        ? " · " + meta.quotaPercent + "%" : ""));
+        sub.setText(meta.routeLabel(this));
         sub.setTextColor(theme.muted);
         sub.setTextSize(12);
         sub.setSingleLine(true);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(sub);
-        if (meta.quotaPercent != null) {
-            boolean lowBar = meta.quotaPercent < 20;
-            FrameLayout track = new FrameLayout(this);
-            track.setBackground(theme.filled(theme.barTrack, 999, this));
-            View fill = new View(this);
-            fill.setBackground(theme.filled(
-                    lowBar ? theme.low : theme.bar, 999, this));
-            track.addView(fill, new FrameLayout.LayoutParams(0, dp(5)));
-            LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(5));
-            trackParams.topMargin = dp(5);
-            labels.addView(track, trackParams);
-            int pct = meta.quotaPercent;
-            track.post(() -> {
-                FrameLayout.LayoutParams fp =
-                        (FrameLayout.LayoutParams) fill.getLayoutParams();
-                fp.width = Math.round(track.getWidth() * pct / 100f);
-                fill.setLayoutParams(fp);
-            });
-        }
         row.addView(labels, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Pill status teks+bentuk (bukan warna saja): ACTIVE / OPEN /
-        // MOST QUOTA. Tanpa klaim draft: deteksi draft tidak andal,
+        // Pill status teks+bentuk (bukan warna saja): ACTIVE / OPEN.
+        // Tanpa klaim draft: deteksi draft tidak andal,
         // pill OPEN adalah janji yang bisa dibuktikan pool.
         LinearLayout pills = new LinearLayout(this);
         pills.setOrientation(LinearLayout.VERTICAL);
@@ -761,22 +682,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         } else if (WebViewPool.isAlive(p.id)) {
             pills.addView(pill(Strings.t(this, "pill_open"),
                     theme.activeBg, theme.accentSoft));
-        }
-        if (mostQuota) {
-            TextView most = pill(Strings.t(this, "pill_most_quota"),
-                    theme.badgeBg, theme.badgeInk);
-            LinearLayout.LayoutParams mp =
-                    (LinearLayout.LayoutParams) most.getLayoutParams();
-            mp.topMargin = dp(4);
-            pills.addView(most);
-        }
-        if (meta.quotaPercent != null && meta.quotaPercent < 20) {
-            TextView lowPill = pill(Strings.t(this, "low_tag"),
-                    theme.low, theme.accentInk);
-            LinearLayout.LayoutParams lp =
-                    (LinearLayout.LayoutParams) lowPill.getLayoutParams();
-            lp.topMargin = dp(4);
-            pills.addView(lowPill);
         }
         row.addView(pills);
         return row;

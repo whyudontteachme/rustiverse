@@ -11,7 +11,7 @@ fn main() {
             "add_profile",
             "rename_profile",
             "open_profile",
-            "update_profile_quota_route",
+            "update_profile_route",
             "open_profile_popup_url",
             "delete_profile",
             "webview_nav",

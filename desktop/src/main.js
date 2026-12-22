@@ -17,10 +17,9 @@
 // (selalu terlihat, tidak tertutup webview anak) yang hilang sendiri.
 // v1.0 tema shell (pine/warm-paper/midnight-violet/mono-ink,
 // localStorage rustiverse.theme, hanya frontend lokal — webview
-// profil tidak reload), kuota manual per profil (persen/bar/reset/
-// ekstra diisi pengguna), dan proxy per profil (modal gabungan
-// kuota & rute; password proxy tidak pernah diterima frontend,
-// hanya bentuk tersamar proxy_display dari Rust).
+// profil tidak reload) dan proxy per profil (modal rute & proxy;
+// password proxy tidak pernah diterima frontend, hanya bentuk
+// tersamar proxy_display dari Rust).
 // v1.0 model supporter: free maks 3 akun, supporter maks 8,
 // unlimited tanpa batas, semua fitur lain terbuka di semua tier.
 // Kode supporter diverifikasi offline di Rust (command
@@ -40,16 +39,14 @@ const DISCUSSIONS_CACHE_KEY = "rustiverse.discussions.v1";
 const DISCUSSIONS_PAGE_URL = "https://github.com/whyudontteachme/rustiverse/discussions";
 const LANG_KEY = "rustiverse.lang";
 const THEME_KEY = "rustiverse.theme";
-const SORT_QUOTA_KEY = "rustiverse.sortQuota";
 const THEMES = ["pine", "warm-paper", "midnight-violet", "mono-ink"];
-// Tujuan tab popup modal kuota/rute; allowlist persisnya divalidasi
-// ulang di Rust (open_profile_popup_url), frontend tidak bisa
-// membuka alamat bebas di sesi profil.
-const CHECK_QUOTA_URL = "https://muse.ai/subscriptions";
 // URL donasi resmi (satu-satunya tempat). Ko-fi belum punya link
 // asli, jadi tidak ada tombol Ko-fi di UI sampai linknya ada.
 const SUPPORTER_SAWERIA_URL = "https://saweria.co/whyudontteachme";
 const SUPPORTER_TELEGRAM_URL = "https://t.me/btwpay_id";
+// Tujuan tab popup "Tes IP" modal rute; allowlist persisnya
+// divalidasi ulang di Rust (open_profile_popup_url), frontend
+// tidak bisa membuka alamat bebas di sesi profil.
 const TEST_IP_URL = "https://ipapi.co/json/";
 
 // ---------- Dwibahasa EN (default) / ID ----------
@@ -250,7 +247,6 @@ custom skill with license and source attribution.`,
     quickHintDraft: "Open accounts keep their chat and draft.",
     quickPillActive: "ACTIVE",
     quickPillOpen: "OPEN",
-    quickPillMost: "MOST QUOTA",
     quickAdd: "+ Add account",
     quickSupporterRow: "+ Add account — {count} of {limit} free accounts used; a supporter code raises the limit",
     quickNoMatch: "No accounts match \"{query}\".",
@@ -265,30 +261,13 @@ custom skill with license and source attribution.`,
     themeMonoInk: "Mono Ink",
     themeMonoInkShort: "Mono",
     searchProfilePlaceholder: "Search profile or tag",
-    sortQuota: "Remaining quota",
-    sortQuotaTitle: "Sort profiles by remaining quota (not filled in yet goes last)",
-    useBest: "⚡ Use best account",
-    useBestWith: "⚡ Use best account · {name} {pct}%",
-    useBestNoneTitle: "Fill in a profile's quota first (the % button on its row)",
     noProfileMatch: "No profiles match this search.",
     noVpn: "Direct",
     proxyOn: "Proxy",
-    quotaLow: "LOW",
-    quotaResets: "Weekly quota resets {date}",
-    extraUsed: "Extra quota: {pct}% used",
-    updatedJustNow: "updated just now",
-    updatedMinutesAgo: "updated {count} min ago",
-    updatedHoursAgo: "updated {count} h ago",
-    updatedDaysAgo: "updated {count} d ago",
-    quotaRouteTitle: "Quota & route for profile {name}",
-    quotaKicker: "Quota & route",
-    quotaDialogTitle: `{name} — quota & route`,
-    quotaDialogSub: `Quota is typed in by you; "Check quota" opens this profile's muse.ai subscription settings page in a popup tab.`,
-    remainingQuota: "Remaining quota",
-    clearQuota: "Clear",
-    weeklyReset: "Weekly reset",
-    extraQuotaUsed: "Extra quota used",
-    checkQuota: "Check quota on muse.ai ↗",
+    routeTitle: "Route & proxy for profile {name}",
+    routeKicker: "Route & proxy",
+    routeDialogTitle: `{name} — route & proxy`,
+    routeDialogSub: `Set this profile's proxy route. Leave it empty for a direct connection (the default). "Test IP" opens ipapi.co in this profile's popup tab so you can see which IP and country it exits from.`,
     routeLabel: "Route · default: no proxy",
     proxyLabelLabel: "Label",
     proxyLabelPlaceholder: "VPN US",
@@ -297,10 +276,7 @@ custom skill with license and source attribution.`,
     proxyWarn: `If this proxy dies, the profile fails to load with a clear error — it never silently falls back to a direct connection. Leave the field empty for "No VPN".`,
     testIp: "Test IP",
     save: "Save",
-    quotaPercentInvalid: "Remaining quota must be a whole number from 0 to 100, or empty.",
-    extraPercentInvalid: "Extra quota used must be a whole number from 0 to 100, or empty.",
     proxyMaskedError: "That proxy still contains the masked password (••••••). Leave it unchanged to keep the saved proxy, clear it for No VPN, or type the full new proxy including its password.",
-    errQuotaRange: "quota percent must be from 0 to 100",
     errFieldTooLong: "that field is at most {max} characters",
     errFieldControl: "that field contains control characters",
     errProxyInvalid: "proxy URL is not valid (example: socks5://user:password@proxy.example:1080)",
@@ -550,7 +526,6 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     quickHintDraft: "Akun yang terbuka chat dan draft-nya tetap.",
     quickPillActive: "AKTIF",
     quickPillOpen: "TERBUKA",
-    quickPillMost: "KUOTA TERBANYAK",
     quickAdd: "+ Tambah akun",
     quickSupporterRow: "+ Tambah akun — {count} dari {limit} akun gratis terpakai; kode supporter menaikkan batasnya",
     quickNoMatch: "Tidak ada akun yang cocok dengan \"{query}\".",
@@ -565,30 +540,13 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     themeMonoInk: "Tinta Mono",
     themeMonoInkShort: "Mono",
     searchProfilePlaceholder: "Cari profil atau tag",
-    sortQuota: "Sisa kuota",
-    sortQuotaTitle: "Urutkan profil dari sisa kuota terbanyak (yang belum diisi di bawah)",
-    useBest: "⚡ Pakai akun terbaik",
-    useBestWith: "⚡ Pakai akun terbaik · {name} {pct}%",
-    useBestNoneTitle: "Isi kuota salah satu profil dulu (tombol % di barisnya)",
     noProfileMatch: "Tidak ada profil yang cocok dengan pencarian ini.",
     noVpn: "Langsung",
     proxyOn: "Proxy",
-    quotaLow: "RENDAH",
-    quotaResets: "Kuota mingguan reset {date}",
-    extraUsed: "Kuota ekstra: {pct}% terpakai",
-    updatedJustNow: "baru diperbarui",
-    updatedMinutesAgo: "diperbarui {count} mnt lalu",
-    updatedHoursAgo: "diperbarui {count} jam lalu",
-    updatedDaysAgo: "diperbarui {count} hari lalu",
-    quotaRouteTitle: "Kuota & rute profil {name}",
-    quotaKicker: "Kuota & rute",
-    quotaDialogTitle: `{name} — kuota & rute`,
-    quotaDialogSub: `Kuota diisi sendiri olehmu; "Cek kuota" membuka halaman pengaturan langganan muse.ai profil ini di tab popup.`,
-    remainingQuota: "Sisa kuota",
-    clearQuota: "Kosongkan",
-    weeklyReset: "Reset mingguan",
-    extraQuotaUsed: "Kuota ekstra terpakai",
-    checkQuota: "Cek kuota di muse.ai ↗",
+    routeTitle: "Rute & proxy profil {name}",
+    routeKicker: "Rute & proxy",
+    routeDialogTitle: `{name} — rute & proxy`,
+    routeDialogSub: `Atur rute proxy profil ini. Kosongkan untuk koneksi langsung (default). "Tes IP" membuka ipapi.co di tab popup profil ini supaya kamu bisa lihat IP dan negara keluarnya.`,
     routeLabel: "Rute · default: tanpa proxy",
     proxyLabelLabel: "Label",
     proxyLabelPlaceholder: "VPN US",
@@ -597,10 +555,7 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     proxyWarn: `Kalau proxy ini mati, profil gagal dimuat dengan error yang jelas — tidak pernah diam-diam jatuh ke koneksi langsung. Kosongkan kolomnya untuk "Tanpa VPN".`,
     testIp: "Tes IP",
     save: "Simpan",
-    quotaPercentInvalid: "Sisa kuota harus angka bulat 0 sampai 100, atau kosong.",
-    extraPercentInvalid: "Kuota ekstra terpakai harus angka bulat 0 sampai 100, atau kosong.",
     proxyMaskedError: "Proxy itu masih memuat password tersamar (••••••). Biarkan apa adanya untuk mempertahankan proxy tersimpan, kosongkan untuk Tanpa VPN, atau ketik proxy baru utuh termasuk password-nya.",
-    errQuotaRange: "persen kuota harus 0 sampai 100",
     errFieldTooLong: "kolom itu maksimal {max} karakter",
     errFieldControl: "kolom itu mengandung karakter kontrol",
     errProxyInvalid: "URL proxy tidak valid (contoh: socks5://user:password@proxy.example:1080)",
@@ -699,7 +654,6 @@ const BACKEND_ERROR_KEYS = {
   browser_open_failed: "errBrowserOpen",
   session_delete_failed: "errSessionDelete",
   session_folder_delete_failed: "errSessionFolderDelete",
-  quota_range: "errQuotaRange",
   field_too_long: "errFieldTooLong",
   field_control: "errFieldControl",
   proxy_invalid: "errProxyInvalid",
@@ -779,9 +733,7 @@ const popupBarEl = document.getElementById("popup-bar");
 const popupDomainEl = document.getElementById("popup-domain");
 const downloadToastEl = document.getElementById("download-toast");
 const profileSearchEl = document.getElementById("profile-search");
-const sortQuotaEl = document.getElementById("sort-quota");
-const useBestEl = document.getElementById("use-best");
-const quotaDialog = document.getElementById("quota-dialog");
+const routeDialog = document.getElementById("route-dialog");
 const supporterDialog = document.getElementById("supporter-dialog");
 const supporterBadgeEl = document.getElementById("supporter-badge");
 const supporterOpenEl = document.getElementById("supporter-open");
@@ -808,26 +760,19 @@ let deleteReturnFocus = null; // tombol hapus yang membuka modal
 let pendingRename = null; // profil menunggu modal ganti nama
 let renameReturnFocus = null; // tombol pensil yang membuka modal
 let pendingCopyAction = null; // lanjutan setelah salin manual (install / cari via Muse)
-let pendingQuota = null; // profil menunggu modal kuota & rute
-let quotaReturnFocus = null; // tombol % yang membuka modal kuota
-let quotaSnapshot = ""; // isi form saat modal dibuka (deteksi perubahan)
+let pendingRoute = null; // profil menunggu modal rute & proxy
+let routeReturnFocus = null; // tombol rute yang membuka modal
+let routeSnapshot = ""; // isi form saat modal dibuka (deteksi perubahan)
 let profileQuery = ""; // pencarian profil di sidebar
 let supporter = null; // { tier, limit, count } dari Rust; null = belum termuat
 let supporterReturnFocus = null; // tombol yang membuka modal supporter
 let supporterLimitHit = false; // modal dibuka karena kena batas akun
-let sortByQuota = false; // urut sisa kuota terbanyak (belum diisi di bawah)
-try {
-  sortByQuota = localStorage.getItem(SORT_QUOTA_KEY) === "1";
-} catch {
-  // localStorage tidak bisa diakses: urutan bawaan saja.
-}
-
 // Pesan error/notice disimpan sebagai fungsi render, bukan teks jadi,
 // supaya toggle bahasa menerjemahkan ulang yang sedang tampil.
 let errorRender = null;
 let skillErrorRender = null;
 let renameErrorRender = null;
-let quotaErrorRender = null;
+let routeErrorRender = null;
 let supporterMessageRender = null; // { text, kind } modal supporter
 let noticeRender = null;
 
@@ -852,10 +797,10 @@ function renderRenameError() {
   el.textContent = renameErrorRender ? renameErrorRender() : "";
   el.hidden = !renameErrorRender;
 }
-function renderQuotaError() {
-  const el = document.getElementById("quota-error");
-  el.textContent = quotaErrorRender ? quotaErrorRender() : "";
-  el.hidden = !quotaErrorRender;
+function renderRouteError() {
+  const el = document.getElementById("route-error");
+  el.textContent = routeErrorRender ? routeErrorRender() : "";
+  el.hidden = !routeErrorRender;
 }
 function renderSupporterMessage() {
   const el = document.getElementById("supporter-message");
@@ -920,72 +865,19 @@ function routeLabel(profile) {
   return label || country || t("proxyOn");
 }
 
-// Tanggal reset ISO (YYYY-MM-DD dari input date) ditampilkan lokal
-// ringkas; teks bebas dari platform lain ditampilkan apa adanya.
-function formatResetDate(value) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
-  if (!match) return value;
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return date.toLocaleDateString(lang === "id" ? "id-ID" : "en-US", {
-    month: "short",
-    day: "numeric",
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-  });
-}
-
-function updatedAgoText(ms) {
-  if (!ms) return "";
-  const diff = Date.now() - ms;
-  if (diff < 60 * 1000) return t("updatedJustNow");
-  if (diff < 60 * 60 * 1000) {
-    return t("updatedMinutesAgo", { count: Math.floor(diff / 60000) });
-  }
-  if (diff < 24 * 60 * 60 * 1000) {
-    return t("updatedHoursAgo", { count: Math.floor(diff / 3600000) });
-  }
-  return t("updatedDaysAgo", { count: Math.floor(diff / 86400000) });
-}
-
-// Profil dengan sisa kuota terbanyak (yang belum diisi tidak ikut);
-// seri = urutan daftar bawaan yang pertama.
-function bestProfile() {
-  let best = null;
-  for (const profile of profiles) {
-    if (profile.quota_percent == null) continue;
-    if (!best || profile.quota_percent > best.quota_percent) best = profile;
-  }
-  return best;
-}
-
 function visibleProfiles() {
   const query = profileQuery.trim().toLowerCase();
-  let list = profiles.filter((profile) => {
-    if (!query) return true;
-    return [profile.name, profile.proxy_label || "", profile.proxy_country || ""]
+  if (!query) return profiles;
+  return profiles.filter((profile) =>
+    [profile.name, profile.proxy_label || "", profile.proxy_country || ""]
       .join(" ")
       .toLowerCase()
-      .includes(query);
-  });
-  if (sortByQuota) {
-    // Sisa kuota terbanyak di atas; belum diisi selalu di bawah,
-    // urutan bawaan dipertahankan untuk yang seri/kosong.
-    list = list
-      .map((profile, index) => ({ profile, index }))
-      .sort((a, b) => {
-        const qa = a.profile.quota_percent;
-        const qb = b.profile.quota_percent;
-        if (qa == null && qb == null) return a.index - b.index;
-        if (qa == null) return 1;
-        if (qb == null) return -1;
-        return qb - qa || a.index - b.index;
-      })
-      .map(({ profile }) => profile);
-  }
-  return list;
+      .includes(query)
+  );
 }
 
-// Render daftar profil sidebar (pencarian + urutan kuota + tombol
-// akun terbaik) dari state profiles yang sudah ada, tanpa invoke.
+// Render daftar profil sidebar (dengan filter pencarian) dari state
+// profiles yang sudah ada, tanpa invoke.
 function renderProfiles() {
   const list = visibleProfiles();
   if (profiles.length && !list.length) {
@@ -996,38 +888,11 @@ function renderProfiles() {
   } else {
     listEl.replaceChildren(...list.map(row));
   }
-  sortQuotaEl.setAttribute("aria-pressed", sortByQuota ? "true" : "false");
-  const best = bestProfile();
-  useBestEl.disabled = !best;
-  useBestEl.textContent = best
-    ? t("useBestWith", { name: best.name, pct: best.quota_percent })
-    : t("useBest");
-  useBestEl.title = best ? useBestEl.textContent : t("useBestNoneTitle");
 }
 
 profileSearchEl.addEventListener("input", () => {
   profileQuery = profileSearchEl.value;
   renderProfiles();
-});
-sortQuotaEl.addEventListener("click", () => {
-  sortByQuota = !sortByQuota;
-  try {
-    localStorage.setItem(SORT_QUOTA_KEY, sortByQuota ? "1" : "0");
-  } catch {
-    // Gagal simpan: urutan tetap berlaku untuk sesi ini.
-  }
-  renderProfiles();
-});
-useBestEl.addEventListener("click", async () => {
-  const best = bestProfile();
-  if (!best || (best.active && !skillMode)) return;
-  showError(null);
-  try {
-    await invoke("open_profile", { id: best.id });
-  } catch (e) {
-    showError(() => backendErrorText(e));
-  }
-  refresh();
 });
 
 function row(profile) {
@@ -1064,9 +929,8 @@ function row(profile) {
   nameRow.append(name);
   body.append(nameRow);
 
-  // Meta kuota & jalur: label jalur selalu tampil; persen +
-  // bar hanya bila kuota diisi; detail reset/ekstra/diperbarui
-  // hanya profil aktif supaya sidebar tetap ringkas.
+  // Meta jalur: label rute selalu tampil (Langsung / label proxy),
+  // satu baris ringkas supaya sidebar tetap rapi untuk banyak akun.
   const meta = document.createElement("span");
   meta.className = "pmeta";
   const routeLine = document.createElement("span");
@@ -1075,50 +939,9 @@ function row(profile) {
   route.className = "route " + (profile.has_proxy ? "vpn" : "direct");
   route.textContent = `${profile.has_proxy ? "⬢" : "○"} ${routeLabel(profile)}`;
   routeLine.append(route);
-  const low = profile.quota_percent != null && profile.quota_percent < 20;
-  if (low) {
-    const tag = document.createElement("span");
-    tag.className = "low-tag";
-    tag.textContent = t("quotaLow");
-    routeLine.append(tag);
-  }
   meta.append(routeLine);
-  if (profile.quota_percent != null) {
-    const bar = document.createElement("span");
-    bar.className = "quota-bar" + (low ? " low" : "");
-    const fill = document.createElement("i");
-    fill.style.width = `${profile.quota_percent}%`;
-    bar.append(fill);
-    meta.append(bar);
-  }
-  if (profile.active) {
-    const details = [];
-    if (profile.quota_reset) {
-      details.push(t("quotaResets", { date: formatResetDate(profile.quota_reset) }));
-    }
-    const extraUpdated = [];
-    if (profile.quota_extra_percent != null) {
-      extraUpdated.push(t("extraUsed", { pct: profile.quota_extra_percent }));
-    }
-    const updated = updatedAgoText(profile.quota_updated_at_ms);
-    if (updated) extraUpdated.push(updated);
-    if (extraUpdated.length) details.push(extraUpdated.join(" · "));
-    if (details.length) {
-      const detail = document.createElement("span");
-      detail.className = "quota-detail";
-      detail.textContent = details.join("\n");
-      detail.style.whiteSpace = "pre-line";
-      meta.append(detail);
-    }
-  }
   body.append(meta);
 
-  if (profile.quota_percent != null) {
-    const pct = document.createElement("span");
-    pct.className = "quota-pct" + (low ? " low" : "");
-    pct.textContent = `${profile.quota_percent}%`;
-    routeLine.append(pct);
-  }
   const dot = document.createElement("span");
   dot.className = "dot" + (profile.loaded ? " on" : "");
   dot.title = t(profile.loaded ? "webviewAlive" : "webviewNotOpened");
@@ -1141,12 +964,12 @@ function row(profile) {
   const actions = document.createElement("span");
   actions.className = "row-actions";
 
-  const quotaBtn = document.createElement("button");
-  quotaBtn.className = "row-quota";
-  quotaBtn.textContent = "%";
-  quotaBtn.title = t("quotaRouteTitle", { name: profile.name });
-  quotaBtn.setAttribute("aria-label", quotaBtn.title);
-  quotaBtn.addEventListener("click", () => openQuotaDialog(profile, quotaBtn));
+  const routeBtn = document.createElement("button");
+  routeBtn.className = "row-route";
+  routeBtn.textContent = "⚙";
+  routeBtn.title = t("routeTitle", { name: profile.name });
+  routeBtn.setAttribute("aria-label", routeBtn.title);
+  routeBtn.addEventListener("click", () => openRouteDialog(profile, routeBtn));
 
   const renameBtn = document.createElement("button");
   renameBtn.className = "row-rename";
@@ -1162,7 +985,7 @@ function row(profile) {
   deleteBtn.setAttribute("aria-label", deleteBtn.title);
   deleteBtn.addEventListener("click", () => openDeleteDialog(profile, deleteBtn));
 
-  actions.append(quotaBtn, renameBtn, deleteBtn);
+  actions.append(routeBtn, renameBtn, deleteBtn);
   el.append(main, actions);
   return el;
 }
@@ -1195,7 +1018,6 @@ let quickVisible = [];
 
 function quickProfiles() {
   const query = quickInputEl.value.trim().toLowerCase();
-  const best = bestProfile();
   return profiles
     .filter((profile) => !query
       || [profile.name, profile.proxy_label || "", profile.proxy_country || ""]
@@ -1205,9 +1027,6 @@ function quickProfiles() {
       if (a.profile.active !== b.profile.active) {
         return a.profile.active ? -1 : 1;
       }
-      const aBest = best && a.profile.id === best.id;
-      const bBest = best && b.profile.id === best.id;
-      if (aBest !== bBest) return aBest ? -1 : 1;
       return a.index - b.index;
     })
     .map(({ profile }) => profile);
@@ -1218,7 +1037,6 @@ function renderQuick() {
   if (quickIndex >= quickVisible.length) {
     quickIndex = Math.max(0, quickVisible.length - 1);
   }
-  const best = bestProfile();
   if (!profiles.length) {
     const empty = document.createElement("p");
     empty.className = "quick-empty";
@@ -1246,8 +1064,7 @@ function renderQuick() {
       name.textContent = profile.name;
       const meta = document.createElement("span");
       meta.className = "pmeta";
-      meta.textContent = `${profile.has_proxy ? "⬢" : "○"} ${routeLabel(profile)}`
-        + (profile.quota_percent != null ? ` · ${profile.quota_percent}%` : "");
+      meta.textContent = `${profile.has_proxy ? "⬢" : "○"} ${routeLabel(profile)}`;
       body.append(name, meta);
       row.append(avatar, body);
       const pill = (text, cls) => {
@@ -1258,7 +1075,6 @@ function renderQuick() {
       };
       if (profile.active) pill(t("quickPillActive"));
       else if (profile.loaded) pill(t("quickPillOpen"), "open");
-      if (best && profile.id === best.id) pill(t("quickPillMost"), "most");
       row.addEventListener("click", () => chooseQuick(profile));
       row.addEventListener("mousemove", () => {
         if (quickIndex !== i) { quickIndex = i; renderQuick(); }
@@ -1494,129 +1310,75 @@ document.getElementById("rename-form").addEventListener("submit", async (event) 
   refresh();
 });
 
-// ---------- Modal gabungan kuota & rute ----------
-// Pola overlay sama seperti modal hapus/rename. Kuota diisi manual;
-// kolom proxy di-prefill bentuk tersamar dari Rust (password tidak
-// pernah diterima frontend): dibiarkan apa adanya = proxy lama
-// dipertahankan, dikosongkan = No VPN, diketik utuh = proxy baru.
-// "Cek kuota" / "Tes IP" menyimpan dulu bila form berubah, lalu
+// ---------- Modal rute & proxy ----------
+// Pola overlay sama seperti modal hapus/rename. Kolom proxy
+// di-prefill bentuk tersamar dari Rust (password tidak pernah
+// diterima frontend): dibiarkan apa adanya = proxy lama
+// dipertahankan, dikosongkan = koneksi langsung, diketik utuh =
+// proxy baru. "Tes IP" menyimpan dulu bila form berubah, lalu
 // membuka tab popup profil ini (allowlist URL divalidasi Rust).
 
-const quotaSliderEl = document.getElementById("quota-slider");
-const quotaPercentEl = document.getElementById("quota-percent");
-const quotaResetEl = document.getElementById("quota-reset");
-const quotaExtraEl = document.getElementById("quota-extra");
 const proxyUrlEl = document.getElementById("proxy-url");
 const proxyLabelEl = document.getElementById("proxy-label");
 const proxyCountryEl = document.getElementById("proxy-country");
 
-function quotaFormValues() {
+function routeFormValues() {
   return {
-    quotaPercent: quotaPercentEl.value,
-    quotaReset: quotaResetEl.value,
-    quotaExtra: quotaExtraEl.value,
     proxyUrl: proxyUrlEl.value,
     proxyLabel: proxyLabelEl.value,
     proxyCountry: proxyCountryEl.value,
   };
 }
 
-function syncQuotaSlider() {
-  const value = quotaPercentEl.value.trim();
-  quotaSliderEl.value = value === "" ? "0" : value;
-  quotaSliderEl.style.opacity = value === "" ? ".35" : "1";
-}
-quotaSliderEl.addEventListener("input", () => {
-  quotaPercentEl.value = quotaSliderEl.value;
-  syncQuotaSlider();
-});
-quotaPercentEl.addEventListener("input", syncQuotaSlider);
-document.getElementById("quota-clear").addEventListener("click", () => {
-  quotaPercentEl.value = "";
-  syncQuotaSlider();
-  quotaPercentEl.focus();
-});
-
-function renderQuotaDialogHead() {
-  if (!pendingQuota) return;
-  document.getElementById("quota-title").textContent =
-    t("quotaDialogTitle", { name: pendingQuota.name });
-  document.getElementById("quota-updated").textContent =
-    updatedAgoText(pendingQuota.quota_updated_at_ms);
+function renderRouteDialogHead() {
+  if (!pendingRoute) return;
+  document.getElementById("route-title").textContent =
+    t("routeDialogTitle", { name: pendingRoute.name });
 }
 
-async function openQuotaDialog(profile, opener) {
-  pendingQuota = profile;
-  quotaReturnFocus = opener;
-  paintAvatar(document.getElementById("quota-avatar"), profile);
-  renderQuotaDialogHead();
-  quotaPercentEl.value =
-    profile.quota_percent == null ? "" : String(profile.quota_percent);
-  // Input date hanya menerima ISO; teks bebas lama tidak ditampilkan
-  // di sini dan akan terganti saat disimpan (backend tetap menerima
-  // teks pendek dari platform lain).
-  quotaResetEl.value = /^\d{4}-\d{2}-\d{2}$/.test(profile.quota_reset || "")
-    ? profile.quota_reset
-    : "";
-  quotaExtraEl.value =
-    profile.quota_extra_percent == null ? "" : String(profile.quota_extra_percent);
+async function openRouteDialog(profile, opener) {
+  pendingRoute = profile;
+  routeReturnFocus = opener;
+  paintAvatar(document.getElementById("route-avatar"), profile);
+  renderRouteDialogHead();
   proxyUrlEl.value = profile.proxy_display || "";
   proxyLabelEl.value = profile.proxy_label || "";
   proxyCountryEl.value = profile.proxy_country || "";
-  syncQuotaSlider();
-  quotaErrorRender = null;
-  renderQuotaError();
-  quotaSnapshot = JSON.stringify(quotaFormValues());
+  routeErrorRender = null;
+  renderRouteError();
+  routeSnapshot = JSON.stringify(routeFormValues());
   await setOverlay(true);
-  quotaDialog.showModal();
-  quotaPercentEl.focus();
-  quotaPercentEl.select();
+  routeDialog.showModal();
+  proxyUrlEl.focus();
+  proxyUrlEl.select();
 }
 
-async function closeQuotaDialog() {
-  pendingQuota = null;
-  if (quotaDialog.open) quotaDialog.close();
+async function closeRouteDialog() {
+  pendingRoute = null;
+  if (routeDialog.open) routeDialog.close();
   await setOverlay(false);
-  if (quotaReturnFocus) quotaReturnFocus.focus();
-  quotaReturnFocus = null;
-}
-
-// Parse persen form: kosong = null (boleh), selain itu integer
-// 0-100. Return { value } atau { errorKey }.
-function parsePercentInput(raw, errorKey) {
-  const text = raw.trim();
-  if (text === "") return { value: null };
-  if (!/^\d+$/.test(text)) return { errorKey };
-  const value = Number(text);
-  if (value > 100) return { errorKey };
-  return { value };
+  if (routeReturnFocus) routeReturnFocus.focus();
+  routeReturnFocus = null;
 }
 
 // Simpan form ke Rust. True = tersimpan; false = error tampil di
 // modal dan modal tetap terbuka.
-async function saveQuotaRoute() {
-  const profile = pendingQuota;
+async function saveRoute() {
+  const profile = pendingRoute;
   if (!profile) return false;
   const fail = (render) => {
-    quotaErrorRender = render;
-    renderQuotaError();
+    routeErrorRender = render;
+    renderRouteError();
     return false;
   };
-  const percent = parsePercentInput(quotaPercentEl.value, "quotaPercentInvalid");
-  if (percent.errorKey) return fail(() => t(percent.errorKey));
-  const extra = parsePercentInput(quotaExtraEl.value, "extraPercentInvalid");
-  if (extra.errorKey) return fail(() => t(extra.errorKey));
   const proxyUrl = proxyUrlEl.value.trim();
   if (proxyUrl.includes("•") && proxyUrl !== (profile.proxy_display || "")) {
     return fail(() => t("proxyMaskedError"));
   }
   showError(null);
   try {
-    await invoke("update_profile_quota_route", {
+    await invoke("update_profile_route", {
       id: profile.id,
-      quotaPercent: percent.value,
-      quotaReset: quotaResetEl.value,
-      quotaExtraPercent: extra.value,
       proxyUrl,
       proxyLabel: proxyLabelEl.value,
       proxyCountry: proxyCountryEl.value,
@@ -1624,40 +1386,40 @@ async function saveQuotaRoute() {
   } catch (e) {
     return fail(() => backendErrorText(e));
   }
-  quotaSnapshot = JSON.stringify(quotaFormValues());
+  routeSnapshot = JSON.stringify(routeFormValues());
   return true;
 }
 
-document.getElementById("quota-cancel").addEventListener("click", closeQuotaDialog);
-quotaDialog.addEventListener("cancel", (event) => {
+document.getElementById("route-cancel").addEventListener("click", closeRouteDialog);
+routeDialog.addEventListener("cancel", (event) => {
   event.preventDefault();
-  closeQuotaDialog();
+  closeRouteDialog();
 });
-quotaDialog.addEventListener("click", (event) => {
-  const rect = quotaDialog.getBoundingClientRect();
+routeDialog.addEventListener("click", (event) => {
+  const rect = routeDialog.getBoundingClientRect();
   const inside =
     event.clientX >= rect.left && event.clientX <= rect.right &&
     event.clientY >= rect.top && event.clientY <= rect.bottom;
-  if (!inside) closeQuotaDialog();
+  if (!inside) closeRouteDialog();
 });
-document.getElementById("quota-form").addEventListener("submit", async (event) => {
+document.getElementById("route-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (await saveQuotaRoute()) {
-    await closeQuotaDialog();
+  if (await saveRoute()) {
+    await closeRouteDialog();
     refresh();
   }
 });
 
-// Cek kuota / tes IP: simpan dulu bila form berubah (supaya yang
-// dites jalur terbarunya), tutup modal, lalu tab popup profil ini.
-async function openQuotaPopup(url) {
-  const profile = pendingQuota;
+// Tes IP: simpan dulu bila form berubah (supaya yang dites jalur
+// terbarunya), tutup modal, lalu tab popup profil ini.
+async function openRoutePopup(url) {
+  const profile = pendingRoute;
   if (!profile) return;
-  if (JSON.stringify(quotaFormValues()) !== quotaSnapshot) {
-    if (!(await saveQuotaRoute())) return;
+  if (JSON.stringify(routeFormValues()) !== routeSnapshot) {
+    if (!(await saveRoute())) return;
   }
-  quotaReturnFocus = null;
-  await closeQuotaDialog();
+  routeReturnFocus = null;
+  await closeRouteDialog();
   showError(null);
   try {
     await invoke("open_profile_popup_url", { id: profile.id, url });
@@ -1666,15 +1428,12 @@ async function openQuotaPopup(url) {
   }
   refresh();
 }
-document.getElementById("quota-check").addEventListener("click", () =>
-  openQuotaPopup(CHECK_QUOTA_URL)
-);
-document.getElementById("quota-test-ip").addEventListener("click", () =>
-  openQuotaPopup(TEST_IP_URL)
+document.getElementById("route-test-ip").addEventListener("click", () =>
+  openRoutePopup(TEST_IP_URL)
 );
 
 // ---------- Modal supporter ----------
-// Pola overlay sama seperti modal hapus/rename/kuota. State tier
+// Pola overlay sama seperti modal hapus/rename/rute. State tier
 // datang dari Rust (get_supporter); penebusan kode diverifikasi
 // offline di core. Tombol donasi Saweria membuka browser sistem
 // lewat open_external_url ke link donasi resmi (lihat
@@ -2152,7 +1911,7 @@ function writeCatalogCache(data) {
       JSON.stringify({ fetched_at: Date.now(), data })
     );
   } catch {
-    // Kuota localStorage penuh: katalog tetap tampil dari memori,
+    // Penyimpanan localStorage penuh: katalog tetap tampil dari memori,
     // hanya cache offline yang tidak tersimpan.
   }
 }
@@ -2932,8 +2691,8 @@ function applyLanguage() {
   renderError();
   renderSkillError();
   renderRenameError();
-  renderQuotaError();
-  renderQuotaDialogHead();
+  renderRouteError();
+  renderRouteDialogHead();
   renderSupporter();
   renderSupporterMessage();
   renderNotice();

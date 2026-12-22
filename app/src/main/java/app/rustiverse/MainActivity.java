@@ -2,7 +2,6 @@ package app.rustiverse;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -16,21 +15,17 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewFeature;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
 
@@ -41,8 +36,7 @@ import java.util.Locale;
  * Rust (RustCore).
  *
  * empat tema (pine default + warm-paper/midnight-violet/mono-ink),
- * kuota manual per profil (persen sisa, reset mingguan, kuota ekstra),
- * pencarian + urut sisa kuota + "Use best account", rute proxy per
+ * pencarian profil, rute proxy per
  * profil (lihat Proxy; fail-closed, process-wide di Android), dan model
  * supporter (lihat Supporter): tier hanya membatasi jumlah profil
  * (Free 3 / Supporter 8 / Unlimited), profil lama di atas batas tetap
@@ -56,11 +50,8 @@ public class MainActivity extends Activity {
     private LinearLayout listContainer;
     private TextView countLabel;
     private EditText searchInput;
-    private Button sortButton;
-    private Button bestButton;
     private TextView supporterBadge;
     private Button supporterLink;
-    private boolean sortByQuota = true;
     private final android.os.Handler preloadHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
 
@@ -75,8 +66,6 @@ public class MainActivity extends Activity {
         theme = Theme.of(this);
         themeId = theme.id;
         theme.applyWindow(this);
-        sortByQuota = getSharedPreferences("rustiverse_settings", MODE_PRIVATE)
-                .getBoolean("sort_by_quota", true);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(theme.bg);
@@ -121,7 +110,7 @@ public class MainActivity extends Activity {
         countLabel.setTextColor(theme.muted);
         sectionRow.addView(countLabel);
 
-        // Pencarian profil/label + urutan.
+        // Pencarian profil/label (berguna saat akun banyak).
         searchInput = new EditText(this);
         searchInput.setHint(Strings.t(this, "search_profile_hint"));
         searchInput.setSingleLine(true);
@@ -143,45 +132,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        LinearLayout sortRow = new LinearLayout(this);
-        sortRow.setOrientation(LinearLayout.HORIZONTAL);
-        sortRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        LinearLayout.LayoutParams sortRowParams = matchWrap();
-        sortRowParams.topMargin = Theme.dp(this, 8);
-        body.addView(sortRow, sortRowParams);
-        sortButton = new Button(this);
-        sortButton.setTextSize(13);
-        sortButton.setTypeface(Typeface.DEFAULT_BOLD);
-        sortButton.setAllCaps(false);
-        sortButton.setTextColor(theme.accentSoft);
-        sortButton.setBackground(theme.surface(999, this));
-        sortButton.setMinimumHeight(Theme.dp(this, 48));
-        sortButton.setMinWidth(0);
-        sortButton.setMinimumWidth(0);
-        sortButton.setPadding(Theme.dp(this, 14), 0, Theme.dp(this, 14), 0);
-        sortButton.setContentDescription(Strings.t(this, "sort_cd"));
-        sortButton.setOnClickListener(v -> {
-            sortByQuota = !sortByQuota;
-            getSharedPreferences("rustiverse_settings", MODE_PRIVATE)
-                    .edit().putBoolean("sort_by_quota", sortByQuota).apply();
-            refreshList();
-        });
-        sortRow.addView(sortButton);
-
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
         body.addView(listContainer);
-
-        // "Use best account": profil sisa kuota terbanyak.
-        bestButton = primaryButton("");
-        LinearLayout.LayoutParams bestParams = matchWrap();
-        bestParams.height = Theme.dp(this, 56);
-        bestParams.topMargin = Theme.dp(this, 14);
-        body.addView(bestButton, bestParams);
-        bestButton.setOnClickListener(v -> {
-            Profiles.Profile best = Profiles.bestByQuota(this);
-            if (best != null) openProfile(best, null);
-        });
 
         Button add = primaryButton(Strings.t(this, "add_profile_button"));
         LinearLayout.LayoutParams ap = matchWrap();
@@ -517,10 +470,6 @@ public class MainActivity extends Activity {
         listContainer.removeAllViews();
         List<Profiles.Profile> profiles = Profiles.load(this);
         countLabel.setText(Strings.f(this, "profile_count", profiles.size()));
-        if (sortButton != null) {
-            sortButton.setText(Strings.t(this, sortByQuota ? "sort_quota" : "sort_name"));
-        }
-        updateBestButton();
         updateSupporterRow();
 
         if (profiles.isEmpty()) {
@@ -545,18 +494,9 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Urut sisa kuota terbanyak dulu; yang belum diisi di bawah,
-        // lalu nama. Mode nama: alfabetis saja.
-        visible.sort((a, b) -> {
-            if (sortByQuota) {
-                Integer qa = Profiles.meta(this, a.id).quotaPercent;
-                Integer qb = Profiles.meta(this, b.id).quotaPercent;
-                if (qa == null && qb != null) return 1;
-                if (qa != null && qb == null) return -1;
-                if (qa != null && !qa.equals(qb)) return Integer.compare(qb, qa);
-            }
-            return a.name.compareToIgnoreCase(b.name);
-        });
+        // Urut alfabetis nama: stabil dan gampang dicari saat akun
+        // banyak; profil terakhir dipakai ditandai aksen kartu.
+        visible.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
 
         String lastUsedId = Profiles.lastUsedProfileId(this);
         for (Profiles.Profile p : visible) {
@@ -570,18 +510,6 @@ public class MainActivity extends Activity {
         return meta.routeLabel(this).toLowerCase(Locale.ROOT).contains(query)
                 || meta.proxyLabel.toLowerCase(Locale.ROOT).contains(query)
                 || meta.proxyCountry.toLowerCase(Locale.ROOT).contains(query);
-    }
-
-    private void updateBestButton() {
-        if (bestButton == null) return;
-        Profiles.Profile best = Profiles.bestByQuota(this);
-        if (best == null) {
-            bestButton.setVisibility(View.GONE);
-            return;
-        }
-        bestButton.setVisibility(View.VISIBLE);
-        bestButton.setText(Strings.f(this, "use_best", best.name,
-                Profiles.meta(this, best.id).quotaPercent));
     }
 
     private View emptyState() {
@@ -610,15 +538,11 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Kartu profil: avatar + nama + persen sisa,
-     * label jalur (No VPN / label proxy), bar kuota aksen tema (rendah
-     * &lt;20% warna peringatan tema + tag LOW). Detail reset/ekstra/
-     * diperbarui hanya untuk profil terakhir dipakai; tanpa kuota tampil
-     * rapi dengan label jalur + "Quota not set".
+     * Kartu profil: avatar + nama (ellipsis untuk nama panjang) +
+     * label jalur (No VPN / label proxy) + aksi rute/ganti nama/hapus.
      */
     private View profileCard(Profiles.Profile p, boolean lastUsed) {
         Profiles.Meta meta = Profiles.meta(this, p.id);
-        boolean low = meta.quotaPercent != null && meta.quotaPercent < 20;
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -662,13 +586,6 @@ public class MainActivity extends Activity {
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(sub);
 
-        if (meta.quotaPercent != null) {
-            TextView pct = text(meta.quotaPercent + "%", 16,
-                    low ? theme.low : theme.text, true);
-            pct.setPadding(0, 0, Theme.dp(this, 8), 0);
-            topRow.addView(pct);
-        }
-
         // Tombol Buka ramping: padding bawaan Button membuat
         // tombol ini sangat lebar dan nama profil terpotong jadi 1-2
         // huruf. Padding horizontal dipangkas dan lebar minimum
@@ -688,7 +605,7 @@ public class MainActivity extends Activity {
         topRow.addView(open, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(this, 48)));
 
-        // Meta: label jalur + tag LOW / kuota belum diisi.
+        // Meta: label jalur saja, tanpa ruang kosong bekas bar.
         LinearLayout metaBox = new LinearLayout(this);
         metaBox.setOrientation(LinearLayout.VERTICAL);
         metaBox.setPadding(Theme.dp(this, 50), Theme.dp(this, 6), 0, 0);
@@ -703,30 +620,9 @@ public class MainActivity extends Activity {
         route.setEllipsize(android.text.TextUtils.TruncateAt.END);
         routeRow.addView(route, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (low) {
-            TextView lowTag = text(Strings.t(this, "low_tag"), 11, theme.low, true);
-            routeRow.addView(lowTag);
-        } else if (meta.quotaPercent == null) {
-            TextView notSet = text(Strings.t(this, "quota_not_set"),
-                    12, theme.muted, false);
-            routeRow.addView(notSet);
-        }
         metaBox.addView(routeRow);
 
-        if (meta.quotaPercent != null) {
-            metaBox.addView(quotaBar(meta.quotaPercent, low));
-            if (lastUsed) {
-                String detail = quotaDetail(meta);
-                if (!detail.isEmpty()) {
-                    TextView detailView = text(detail, 12, theme.muted, false);
-                    detailView.setLineSpacing(0, 1.3f);
-                    detailView.setPadding(0, Theme.dp(this, 6), 0, 0);
-                    metaBox.addView(detailView);
-                }
-            }
-        }
-
-        // Aksi kartu: edit kuota & jalur, ganti nama, hapus.
+        // Aksi kartu: edit jalur, ganti nama, hapus.
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
@@ -734,20 +630,20 @@ public class MainActivity extends Activity {
         actionsParams.topMargin = Theme.dp(this, 4);
         card.addView(actions, actionsParams);
 
-        Button quota = new Button(this);
-        quota.setText(Strings.t(this, "quota_route_button"));
-        quota.setTextSize(14);
-        quota.setTextColor(theme.accentSoft);
-        quota.setTypeface(Typeface.DEFAULT_BOLD);
-        quota.setAllCaps(false);
-        quota.setBackgroundColor(Color.TRANSPARENT);
-        quota.setMinimumHeight(Theme.dp(this, 48));
-        quota.setMinWidth(0);
-        quota.setMinimumWidth(0);
-        quota.setPadding(Theme.dp(this, 8), 0, Theme.dp(this, 8), 0);
-        quota.setContentDescription(Strings.f(this, "quota_route_cd", p.name));
-        quota.setOnClickListener(v -> showQuotaDialog(p));
-        actions.addView(quota, new LinearLayout.LayoutParams(
+        Button routeButton = new Button(this);
+        routeButton.setText(Strings.t(this, "route_button"));
+        routeButton.setTextSize(14);
+        routeButton.setTextColor(theme.accentSoft);
+        routeButton.setTypeface(Typeface.DEFAULT_BOLD);
+        routeButton.setAllCaps(false);
+        routeButton.setBackgroundColor(Color.TRANSPARENT);
+        routeButton.setMinimumHeight(Theme.dp(this, 48));
+        routeButton.setMinWidth(0);
+        routeButton.setMinimumWidth(0);
+        routeButton.setPadding(Theme.dp(this, 8), 0, Theme.dp(this, 8), 0);
+        routeButton.setContentDescription(Strings.f(this, "route_cd", p.name));
+        routeButton.setOnClickListener(v -> showRouteDialog(p));
+        actions.addView(routeButton, new LinearLayout.LayoutParams(
                 0, Theme.dp(this, 48), 1f));
 
         Button rename = new Button(this);
@@ -780,76 +676,6 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Bar sisa kuota: trek + isian aksen tema (rendah = warna low). */
-    private View quotaBar(int percent, boolean low) {
-        FrameLayout track = new FrameLayout(this);
-        track.setBackground(theme.filled(theme.barTrack, 999, this));
-        LinearLayout.LayoutParams tp = matchWrap();
-        tp.height = Theme.dp(this, 6);
-        tp.topMargin = Theme.dp(this, 6);
-        track.setLayoutParams(tp);
-        View fill = new View(this);
-        fill.setBackground(theme.filled(low ? theme.low : theme.bar, 999, this));
-        track.addView(fill, new FrameLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT));
-        // Lebar isian proporsional setelah trek terukur.
-        track.post(() -> {
-            int width = track.getWidth();
-            if (width <= 0) return;
-            int fillWidth = Math.max(percent > 0 ? Theme.dp(this, 6) : 0,
-                    Math.round(width * percent / 100f));
-            fill.setLayoutParams(new FrameLayout.LayoutParams(
-                    fillWidth, ViewGroup.LayoutParams.MATCH_PARENT));
-        });
-        return track;
-    }
-
-    /** Baris detail reset/ekstra/diperbarui (profil terakhir dipakai). */
-    private String quotaDetail(Profiles.Meta meta) {
-        StringBuilder out = new StringBuilder();
-        if (meta.resetDate != null && !meta.resetDate.isEmpty()) {
-            out.append(Strings.f(this, "detail_reset",
-                    formatResetDate(meta.resetDate)));
-        }
-        StringBuilder second = new StringBuilder();
-        if (meta.extraPercent != null) {
-            second.append(Strings.f(this, "detail_extra", meta.extraPercent));
-        }
-        if (meta.updatedAt > 0) {
-            if (second.length() > 0) second.append(" · ");
-            second.append(Strings.f(this, "detail_updated",
-                    relativeUpdated(meta.updatedAt)));
-        }
-        if (second.length() > 0) {
-            if (out.length() > 0) out.append("\n");
-            out.append(second);
-        }
-        return out.toString();
-    }
-
-    private String relativeUpdated(long updatedAt) {
-        long diffMs = Math.max(0, System.currentTimeMillis() - updatedAt);
-        long minutes = diffMs / 60000L;
-        if (minutes < 1) return Strings.t(this, "updated_just_now");
-        if (minutes < 60) return Strings.f(this, "updated_minutes", (int) minutes);
-        long hours = minutes / 60;
-        if (hours < 24) return Strings.f(this, "updated_hours", (int) hours);
-        return Strings.f(this, "updated_days", (int) (hours / 24));
-    }
-
-    /** "2026-12-26" -> "26 Dec 2026" / "26 Des 2026" sesuai bahasa UI. */
-    private String formatResetDate(String isoDate) {
-        try {
-            java.util.Date date = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-                    .parse(isoDate);
-            Locale locale = Strings.isId()
-                    ? new Locale("id", "ID") : Locale.US;
-            return new SimpleDateFormat("d MMM yyyy", locale).format(date);
-        } catch (Exception e) {
-            return isoDate;
-        }
-    }
-
     private void openProfile(Profiles.Profile p, String popupUrl) {
         Intent i = new Intent(this, WebActivity.class);
         i.putExtra(WebActivity.EXTRA_PROFILE_ID, p.id);
@@ -862,15 +688,13 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Dialog edit kuota & rute: slider +
-     * input persen, tanggal reset, kuota ekstra, tombol Check quota
-     * (popup muse.ai/subscriptions profil itu), kolom proxy+label+negara,
+     * Dialog edit rute proxy profil: kolom proxy+label+negara,
      * peringatan fail-closed + batasan process-wide Android, tombol
-     * Test IP (popup ipapi.co). Check quota/Test IP menyimpan dulu
-     * (tervalidasi) supaya rute proxy terbaru yang benar-benar dites,
-     * lalu membuka profilnya dengan popup tujuan.
+     * Test IP (popup ipapi.co). Test IP menyimpan dulu (tervalidasi)
+     * supaya rute proxy terbaru yang benar-benar dites, lalu membuka
+     * profilnya dengan popup tujuan.
      */
-    private void showQuotaDialog(Profiles.Profile p) {
+    private void showRouteDialog(Profiles.Profile p) {
         Profiles.Meta meta = Profiles.meta(this, p.id);
 
         ScrollView scroll = new ScrollView(this);
@@ -879,140 +703,6 @@ public class MainActivity extends Activity {
         int pad = Theme.dp(this, 20);
         form.setPadding(pad, Theme.dp(this, 8), pad, Theme.dp(this, 8));
         scroll.addView(form);
-
-        TextView sub = text(Strings.t(this, "quota_dialog_sub"),
-                13, theme.muted, false);
-        sub.setLineSpacing(0, 1.25f);
-        form.addView(sub);
-
-        // --- Sisa kuota: checkbox diisi + slider + input persen ---
-        form.addView(fieldLabel(Strings.t(this, "remaining_quota_label")));
-        CheckBox quotaSet = new CheckBox(this);
-        quotaSet.setText(Strings.t(this, "quota_set_checkbox"));
-        quotaSet.setTextColor(theme.text);
-        quotaSet.setChecked(meta.quotaPercent != null);
-        quotaSet.setButtonTintList(
-                android.content.res.ColorStateList.valueOf(theme.accent));
-        quotaSet.setMinimumHeight(Theme.dp(this, 48));
-        form.addView(quotaSet);
-
-        LinearLayout sliderRow = new LinearLayout(this);
-        sliderRow.setOrientation(LinearLayout.HORIZONTAL);
-        sliderRow.setGravity(Gravity.CENTER_VERTICAL);
-        SeekBar seek = new SeekBar(this);
-        seek.setMax(100);
-        seek.setProgressTintList(
-                android.content.res.ColorStateList.valueOf(theme.bar));
-        seek.setThumbTintList(
-                android.content.res.ColorStateList.valueOf(theme.accent));
-        seek.setProgress(meta.quotaPercent != null ? meta.quotaPercent : 100);
-        sliderRow.addView(seek, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        EditText percentInput = dialogInput(
-                meta.quotaPercent != null ? String.valueOf(meta.quotaPercent) : "100",
-                null);
-        percentInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        percentInput.setGravity(Gravity.CENTER);
-        sliderRow.addView(percentInput, new LinearLayout.LayoutParams(
-                Theme.dp(this, 72), ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView percentSign = text("%", 16, theme.text, true);
-        percentSign.setPadding(Theme.dp(this, 4), 0, 0, 0);
-        sliderRow.addView(percentSign);
-        form.addView(sliderRow);
-
-        // Slider <-> input persen saling menyinkronkan.
-        boolean[] syncing = {false};
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (syncing[0]) return;
-                syncing[0] = true;
-                percentInput.setText(String.valueOf(progress));
-                syncing[0] = false;
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) {}
-            @Override public void onStopTrackingTouch(SeekBar bar) {}
-        });
-        percentInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) {
-                if (syncing[0]) return;
-                try {
-                    int value = Integer.parseInt(s.toString().trim());
-                    syncing[0] = true;
-                    seek.setProgress(Math.max(0, Math.min(100, value)));
-                    syncing[0] = false;
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        });
-        Runnable syncQuotaEnabled = () -> {
-            boolean enabled = quotaSet.isChecked();
-            seek.setEnabled(enabled);
-            percentInput.setEnabled(enabled);
-        };
-        quotaSet.setOnCheckedChangeListener((v, checked) -> syncQuotaEnabled.run());
-        syncQuotaEnabled.run();
-
-        // --- Reset mingguan + kuota ekstra ---
-        form.addView(fieldLabel(Strings.t(this, "weekly_reset_label")));
-        LinearLayout resetRow = new LinearLayout(this);
-        resetRow.setOrientation(LinearLayout.HORIZONTAL);
-        resetRow.setGravity(Gravity.CENTER_VERTICAL);
-        String[] resetDate = {meta.resetDate == null ? "" : meta.resetDate};
-        Button resetButton = dialogButton(resetDate[0].isEmpty()
-                ? Strings.t(this, "reset_not_set") : formatResetDate(resetDate[0]));
-        resetButton.setOnClickListener(v -> {
-            Calendar cal = Calendar.getInstance();
-            if (!resetDate[0].isEmpty()) {
-                try {
-                    java.util.Date parsed = new SimpleDateFormat(
-                            "yyyy-MM-dd", Locale.ROOT).parse(resetDate[0]);
-                    cal.setTime(parsed);
-                } catch (Exception ignored) {
-                }
-            }
-            new DatePickerDialog(this, (view, year, month, day) -> {
-                resetDate[0] = String.format(Locale.ROOT,
-                        "%04d-%02d-%02d", year, month + 1, day);
-                resetButton.setText(formatResetDate(resetDate[0]));
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH),
-                    cal.get(Calendar.DAY_OF_MONTH)).show();
-        });
-        resetRow.addView(resetButton, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button resetClear = dialogButton(Strings.t(this, "clear_button"));
-        resetClear.setOnClickListener(v -> {
-            resetDate[0] = "";
-            resetButton.setText(Strings.t(this, "reset_not_set"));
-        });
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clearParams.leftMargin = Theme.dp(this, 8);
-        resetRow.addView(resetClear, clearParams);
-        form.addView(resetRow);
-
-        form.addView(fieldLabel(Strings.t(this, "extra_label")));
-        EditText extraInput = dialogInput(
-                meta.extraPercent != null ? String.valueOf(meta.extraPercent) : "",
-                Strings.t(this, "extra_hint"));
-        extraInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        form.addView(extraInput);
-
-        LinearLayout checkRow = new LinearLayout(this);
-        checkRow.setOrientation(LinearLayout.HORIZONTAL);
-        checkRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams checkParams = matchWrap();
-        checkParams.topMargin = Theme.dp(this, 10);
-        form.addView(checkRow, checkParams);
-        Button checkQuota = dialogButton(Strings.t(this, "check_quota_button"));
-        checkRow.addView(checkQuota);
-        if (meta.updatedAt > 0) {
-            TextView updated = text(Strings.f(this, "detail_updated",
-                    relativeUpdated(meta.updatedAt)), 12, theme.muted, false);
-            updated.setPadding(Theme.dp(this, 10), 0, 0, 0);
-            checkRow.addView(updated);
-        }
 
         // --- Rute proxy ---
         form.addView(fieldLabel(Strings.t(this, "route_label")));
@@ -1066,7 +756,7 @@ public class MainActivity extends Activity {
         form.addView(testIp, testParams);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(Strings.f(this, "quota_dialog_title", p.name))
+                .setTitle(Strings.f(this, "route_dialog_title", p.name))
                 .setView(scroll)
                 .setPositiveButton(Strings.t(this, "save_button"), null)
                 .setNegativeButton(Strings.t(this, "cancel"), null)
@@ -1077,26 +767,16 @@ public class MainActivity extends Activity {
         // Validasi tidak menutup dialog: pengguna bisa langsung
         // memperbaiki input (pola dialog ganti nama v1.0).
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (saveQuotaForm(p, quotaSet, percentInput, resetDate[0],
-                    extraInput, proxyInput, proxyLabelInput, proxyCountryInput)) {
+            if (saveRouteForm(p, proxyInput, proxyLabelInput, proxyCountryInput)) {
                 dialog.dismiss();
                 refreshList();
                 Toast.makeText(this,
-                        Strings.f(this, "quota_saved_toast", p.name),
+                        Strings.f(this, "route_saved_toast", p.name),
                         Toast.LENGTH_SHORT).show();
             }
         });
-        checkQuota.setOnClickListener(v -> {
-            if (saveQuotaForm(p, quotaSet, percentInput, resetDate[0],
-                    extraInput, proxyInput, proxyLabelInput, proxyCountryInput)) {
-                dialog.dismiss();
-                refreshList();
-                openProfile(p, "https://muse.ai/subscriptions");
-            }
-        });
         testIp.setOnClickListener(v -> {
-            if (saveQuotaForm(p, quotaSet, percentInput, resetDate[0],
-                    extraInput, proxyInput, proxyLabelInput, proxyCountryInput)) {
+            if (saveRouteForm(p, proxyInput, proxyLabelInput, proxyCountryInput)) {
                 dialog.dismiss();
                 refreshList();
                 openProfile(p, "https://ipapi.co/json/");
@@ -1105,39 +785,16 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Validasi + simpan form kuota/rute. Mengembalikan false (dialog
-     * tetap terbuka, toast alasan) bila ada input tidak valid. Bila rute
+     * Validasi + simpan form rute proxy. Mengembalikan false (dialog
+     * tetap terbuka, toast alasan) bila proxy tidak valid. Bila rute
      * profil yang sedang terpasang berubah, rute baru langsung diterapkan
      * supaya WebView yang masih hidup tidak diam-diam memakai rute lama.
      */
-    private boolean saveQuotaForm(Profiles.Profile p, CheckBox quotaSet,
-                                  EditText percentInput, String resetDate,
-                                  EditText extraInput, EditText proxyInput,
+    private boolean saveRouteForm(Profiles.Profile p, EditText proxyInput,
                                   EditText proxyLabelInput,
                                   EditText proxyCountryInput) {
         Profiles.Meta old = Profiles.meta(this, p.id);
         Profiles.Meta meta = new Profiles.Meta();
-
-        if (quotaSet.isChecked()) {
-            Integer percent = parsePercent(percentInput.getText().toString());
-            if (percent == null) {
-                Toast.makeText(this, Strings.t(this, "quota_invalid"),
-                        Toast.LENGTH_LONG).show();
-                return false;
-            }
-            meta.quotaPercent = percent;
-        }
-        meta.resetDate = resetDate == null ? "" : resetDate;
-        String extraText = extraInput.getText().toString().trim();
-        if (!extraText.isEmpty()) {
-            Integer extra = parsePercent(extraText);
-            if (extra == null) {
-                Toast.makeText(this, Strings.t(this, "extra_invalid"),
-                        Toast.LENGTH_LONG).show();
-                return false;
-            }
-            meta.extraPercent = extra;
-        }
 
         Proxy.ParseResult parsed = Proxy.parse(proxyInput.getText().toString());
         if (parsed.errorKey != null) {
@@ -1148,14 +805,6 @@ public class MainActivity extends Activity {
         meta.proxyUrl = parsed.empty ? "" : parsed.parsed.url();
         meta.proxyLabel = proxyLabelInput.getText().toString().trim();
         meta.proxyCountry = proxyCountryInput.getText().toString().trim();
-
-        // updatedAt hanya bergerak bila kuotanya yang diubah pengguna.
-        boolean quotaChanged = !java.util.Objects.equals(
-                        old.quotaPercent, meta.quotaPercent)
-                || !java.util.Objects.equals(old.extraPercent, meta.extraPercent)
-                || !old.resetDate.equals(meta.resetDate);
-        meta.updatedAt = quotaChanged
-                ? System.currentTimeMillis() : old.updatedAt;
 
         Profiles.saveMeta(this, p.id, meta);
 
@@ -1170,15 +819,6 @@ public class MainActivity extends Activity {
             });
         }
         return true;
-    }
-
-    private Integer parsePercent(String text) {
-        try {
-            int value = Integer.parseInt(text.trim());
-            return value >= 0 && value <= 100 ? value : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     private TextView fieldLabel(String label) {

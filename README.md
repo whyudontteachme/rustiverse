@@ -42,9 +42,7 @@ separate profiles for you to sign in to.
 - **Four distinct themes** — Pine (default), Warm Paper, Midnight
   Violet, Mono Ink — on Android, desktop, and the website, with AA
   contrast and a persistent EN/ID language toggle.
-- **Manual quota + per-profile proxy.** Type in each profile's quota
-  yourself (nothing is read automatically), sort by remaining quota,
-  jump to the best account. Each profile can have its own opt-in proxy
+- **Per-profile proxy.** Each profile can have its own opt-in proxy
   (default: direct); a dead proxy fails loudly instead of silently
   going direct.
 - **Real downloads.** Files from muse.ai save for real on desktop and
@@ -337,8 +335,8 @@ account count works like this:
 | Supporter | up to **8** | Voluntary donation of at least **Rp10.000** via [Saweria](https://saweria.co/whyudontteachme), then claim a supporter code as a thank-you. |
 | Unlimited | **no limit** | A larger donation, or a license arrangement — ask first, see below. |
 
-Everything else is open to everyone, free or supporter: themes, manual
-quota, per-profile proxy, the skill catalog, downloads, and every other
+Everything else is open to everyone, free or supporter: themes,
+per-profile proxy, the skill catalog, downloads, and every other
 feature. The account count is the only thing a code changes.
 
 **How to claim a code:**
@@ -403,8 +401,7 @@ Android, **switcher akun di dalam chat** plus **pool WebView adaptif**
 yang menyesuaikan perangkat, **empat tema** yang beda satu sama lain
 dengan kontras AA, halaman skill yang membuka **Pilihan Rustiverse**
 (kurasi) lebih dulu dengan katalog komunitas penuh di balik
-**peringatan** dan **label risiko**, **kuota manual** dan **proxy per
-profil** yang opt-in, serta unduhan file dan lampiran blob yang
+**peringatan** dan **label risiko**, **proxy per profil** yang opt-in, serta unduhan file dan lampiran blob yang
 tersimpan dengan nama file aslinya.
 
 Unduh APK dan installer desktop dari

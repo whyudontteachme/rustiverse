@@ -2416,6 +2416,83 @@ fn open_external_url(url: String) -> Result<(), String> {
         .map_err(|e| err_code_detail("browser_open_failed", e))
 }
 
+/// Jeda antar percobaan menghapus data sesi profil yang masih
+/// terkunci engine webview (Windows WebView2 melepas file profil
+/// sesaat setelah webview terakhir ditutup; percobaan pertama kena
+/// "Access is denied (os error 5)"). Total tunggu maks ~3,5 detik,
+/// di luar thread UI.
+const SESSION_DELETE_DELAYS_MS: [u64; 5] = [150, 300, 600, 1000, 1500];
+
+fn session_delete_retryable_io(error: &std::io::Error) -> bool {
+    // 5 = ERROR_ACCESS_DENIED, 32 = ERROR_SHARING_VIOLATION (Windows).
+    error.kind() == std::io::ErrorKind::PermissionDenied
+        || matches!(error.raw_os_error(), Some(5) | Some(32))
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn session_delete_retryable_message(message: &str) -> bool {
+    message.contains("os error 5")
+        || message.contains("os error 32")
+        || message.contains("Access is denied")
+}
+
+/// Jalankan `attempt` sampai sukses, error tidak bisa di-retry, atau
+/// jeda habis. `sleep` dipisah supaya logikanya bisa dites tanpa
+/// benar-benar menunggu.
+fn retry_session_delete<E>(
+    delays_ms: &[u64],
+    mut attempt: impl FnMut() -> Result<(), E>,
+    retryable: impl Fn(&E) -> bool,
+    mut sleep: impl FnMut(u64),
+) -> Result<(), E> {
+    let mut delays = delays_ms.iter();
+    loop {
+        match attempt() {
+            Ok(()) => return Ok(()),
+            Err(error) => match delays.next() {
+                Some(delay) if retryable(&error) => sleep(*delay),
+                _ => return Err(error),
+            },
+        }
+    }
+}
+
+/// Hapus folder sesi/environment profil dengan retry terbatas di
+/// thread blocking, supaya UI tidak membeku selama menunggu kunci
+/// file lepas. Folder yang sudah tidak ada = sukses.
+async fn remove_dir_all_with_retry(dir: PathBuf) -> std::io::Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        retry_session_delete(
+            &SESSION_DELETE_DELAYS_MS,
+            || {
+                if dir.exists() {
+                    fs::remove_dir_all(&dir)
+                } else {
+                    Ok(())
+                }
+            },
+            session_delete_retryable_io,
+            |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+        )
+    })
+    .await
+    .unwrap_or_else(|e| {
+        Err(std::io::Error::other(format!(
+            "session delete task failed: {e}"
+        )))
+    })
+}
+
+/// Tunggu sebentar tanpa memblokir executor async (untuk retry
+/// `remove_profile` Windows/macOS).
+#[cfg(any(windows, target_os = "macos"))]
+async fn sleep_ms(ms: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_millis(ms))
+    })
+    .await;
+}
+
 #[tauri::command]
 async fn delete_profile(
     app: AppHandle,
@@ -2450,38 +2527,52 @@ async fn delete_profile(
         }
     }
 
-    // Hapus data sesi profil ini. Di Windows WebView2 kadang baru
-    // melepas file profil sesaat setelah webview terakhir ditutup,
-    // jadi kegagalan di sini dilaporkan, bukan disembunyikan.
+    // Hapus data sesi profil ini. Webview profil + popup sudah
+    // ditutup di atas; engine (terutama WebView2 Windows) kadang baru
+    // melepas kunci file sesaat sesudahnya, jadi penghapusan di-retry
+    // terbatas dengan jeda di luar thread UI. Bila tetap terkunci,
+    // kegagalan dilaporkan jujur (toast error di frontend), bukan
+    // disembunyikan. Profil lain tidak disentuh.
     #[cfg(any(windows, target_os = "macos"))]
-    let session_result = app
-        .remove_profile(profile_identifier(&profile.id))
-        .await
-        .map_err(|e| err_code_detail("session_delete_failed", e));
-    // Folder environment proxy Windows profil ini ikut dibersihkan
-    // (best effort: WebView2 bisa masih melepas file sesaat).
-    #[cfg(windows)]
-    {
-        let dir = store.app_data.join("profiles").join(&profile.id);
-        if dir.exists() {
-            let _ = fs::remove_dir_all(&dir);
+    let session_result = {
+        let mut delays = SESSION_DELETE_DELAYS_MS.iter();
+        loop {
+            match app.remove_profile(profile_identifier(&profile.id)).await {
+                Ok(()) => break Ok(()),
+                Err(e) => {
+                    let message = e.to_string();
+                    match delays.next() {
+                        Some(delay) if session_delete_retryable_message(&message) => {
+                            sleep_ms(*delay).await;
+                        }
+                        _ => break Err(err_code_detail("session_delete_failed", message)),
+                    }
+                }
+            }
         }
-    }
+    };
+    // Folder environment proxy Windows profil ini ikut dibersihkan
+    // dengan retry yang sama; kegagalannya sekarang dilaporkan,
+    // bukan ditelan diam-diam.
+    #[cfg(windows)]
+    let session_result = match session_result {
+        Ok(()) => {
+            let dir = store.app_data.join("profiles").join(&profile.id);
+            remove_dir_all_with_retry(dir)
+                .await
+                .map_err(|e| err_code_detail("session_delete_failed", e))
+        }
+        Err(e) => Err(e),
+    };
     #[cfg(target_os = "linux")]
     let session_result = {
         let dir = store.app_data.join("profiles").join(&profile.id);
-        if dir.exists() {
-            // Detail = pesan OS + baris baru + path folder, supaya
-            // frontend bisa menyisipkan keduanya ke template bahasa.
-            fs::remove_dir_all(&dir).map_err(|e| {
-                err_code_detail(
-                    "session_folder_delete_failed",
-                    format!("{e}\n{}", dir.display()),
-                )
-            })
-        } else {
-            Ok(())
-        }
+        let shown = dir.display().to_string();
+        // Detail = pesan OS + baris baru + path folder, supaya
+        // frontend bisa menyisipkan keduanya ke template bahasa.
+        remove_dir_all_with_retry(dir)
+            .await
+            .map_err(|e| err_code_detail("session_folder_delete_failed", format!("{e}\n{shown}")))
     };
 
     // Profil aktif terhapus: tampilkan profil lain yang tersisa, atau
@@ -3153,5 +3244,59 @@ mod tests {
             profile_identifier("rv123xabc"),
             profile_identifier("rv456xdef")
         );
+    }
+    #[test]
+    fn session_delete_retries_until_lock_releases() {
+        let mut attempts = 0;
+        let mut slept = Vec::new();
+        let result = retry_session_delete(
+            &[150, 300, 600],
+            || {
+                attempts += 1;
+                if attempts < 3 {
+                    Err(std::io::Error::from_raw_os_error(5))
+                } else {
+                    Ok(())
+                }
+            },
+            session_delete_retryable_io,
+            |ms| slept.push(ms),
+        );
+        assert!(result.is_ok());
+        assert_eq!(attempts, 3);
+        assert_eq!(slept, vec![150, 300]);
+    }
+
+    #[test]
+    fn session_delete_stops_on_non_retryable_and_exhaustion() {
+        let mut attempts = 0;
+        let result = retry_session_delete(
+            &[150, 300],
+            || {
+                attempts += 1;
+                Err::<(), _>(std::io::Error::from_raw_os_error(2))
+            },
+            session_delete_retryable_io,
+            |_| {},
+        );
+        assert!(result.is_err());
+        assert_eq!(attempts, 1, "error bukan kunci file tidak di-retry");
+
+        let mut attempts = 0;
+        let result = retry_session_delete(
+            &[150, 300],
+            || {
+                attempts += 1;
+                Err::<(), _>(std::io::Error::from_raw_os_error(32))
+            },
+            session_delete_retryable_io,
+            |_| {},
+        );
+        assert!(result.is_err());
+        assert_eq!(attempts, 3, "percobaan awal + 2 jeda, lalu menyerah");
+        assert!(session_delete_retryable_message(
+            "failed to remove profile: Access is denied. (os error 5)"
+        ));
+        assert!(!session_delete_retryable_message("profile not found"));
     }
 }

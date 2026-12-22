@@ -64,26 +64,6 @@
       </form>
     </div>
 
-    <div id="error" class="error" role="alert" hidden>
-      <span id="error-text"></span>
-      <span class="error-actions">
-        <button id="error-route" type="button" hidden></button>
-        <button id="error-close" type="button" aria-label="Dismiss">✕</button>
-      </span>
-    </div>
-
-    <div id="install-notice" class="install-notice" role="status" hidden>
-      <p class="mono" id="install-notice-title" data-i18n="installCopiedTitle">Install command copied</p>
-      <p id="install-notice-text"></p>
-      <button id="install-notice-close" class="notice-close" type="button" data-i18n="close">Close</button>
-    </div>
-
-    <!-- Toast unduhan: di sidebar supaya selalu terlihat dan
-         tidak tertutup webview profil/popup anak di area konten.
-         Teksnya diisi main.js dari event download-changed Rust dan
-         hilang sendiri setelah beberapa detik. -->
-    <div id="download-toast" class="download-toast" role="status" hidden></div>
-
     <!-- Pemberitahuan update: tampil hanya bila rilis GitHub lebih
          baru dari versi terpasang (cek sopan, cache 24 jam, tanpa
          auto-install); tombol membuka unduhan di browser sistem. -->
@@ -108,7 +88,6 @@
       <button id="import-profiles" class="backup-btn" type="button" data-i18n="importProfiles">Import profiles</button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
     </div>
-    <div id="backup-notice" class="download-toast backup-notice" role="status" hidden></div>
     <div class="supporter-row">
       <span id="supporter-badge" class="supporter-badge" hidden></span>
       <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
@@ -490,6 +469,13 @@
     </div>
   </div>
 </div>
+
+<!-- Toast ala toastr buatan sendiri (tanpa library): stack melayang
+     di pojok kiri bawah area sidebar supaya tidak tertutup webview
+     profil anak di area konten. Semua notice sementara (ekspor/impor,
+     unduhan, error, perintah install tersalin) tampil di sini dengan
+     tombol tutup + auto-hilang; tidak ada notice nempel di sidebar. -->
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
 <script src="main.js"></script>
 </body>

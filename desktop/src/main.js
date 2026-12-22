@@ -946,7 +946,6 @@ function backendErrorText(error) {
 
 const listEl = document.getElementById("profiles");
 const emptyEl = document.getElementById("empty");
-const errorEl = document.getElementById("error");
 const formEl = document.getElementById("add-form");
 const inputEl = document.getElementById("profile-name");
 const addToggleEl = document.getElementById("add-toggle");
@@ -978,9 +977,6 @@ const skillTabFullEl = document.getElementById("skill-tab-full");
 const skillFullWarningEl = document.getElementById("skill-full-warning");
 const skillClearLicenseEl = document.getElementById("skill-clear-license");
 const skillHideRiskEl = document.getElementById("skill-hide-risk");
-const installNoticeEl = document.getElementById("install-notice");
-const installNoticeTitleEl = document.getElementById("install-notice-title");
-const installNoticeTextEl = document.getElementById("install-notice-text");
 const askFormEl = document.getElementById("ask-form");
 const askTopicEl = document.getElementById("ask-topic");
 const askTargetEl = document.getElementById("ask-target");
@@ -991,7 +987,6 @@ const communityDialog = document.getElementById("community-dialog");
 const copyDialog = document.getElementById("copy-dialog");
 const popupBarEl = document.getElementById("popup-bar");
 const popupDomainEl = document.getElementById("popup-domain");
-const downloadToastEl = document.getElementById("download-toast");
 const profileSearchEl = document.getElementById("profile-search");
 const routeDialog = document.getElementById("route-dialog");
 const supporterDialog = document.getElementById("supporter-dialog");
@@ -1035,29 +1030,186 @@ let skillErrorRender = null;
 let renameErrorRender = null;
 let routeErrorRender = null;
 let supporterMessageRender = null; // { text, kind } modal supporter
-let noticeRender = null;
 
-function renderError() {
-  document.getElementById("error-text").textContent = errorRender ? errorRender() : "";
-  errorEl.hidden = !errorRender;
-  const routeBtn = document.getElementById("error-route");
-  routeBtn.hidden = !(errorRender && errorProfileId);
-  routeBtn.textContent = t("errorEditRoute");
-  const closeBtn = document.getElementById("error-close");
-  closeBtn.title = t("errorDismiss");
-  closeBtn.setAttribute("aria-label", t("errorDismiss"));
+
+// TOAST-BEGIN
+// ---------- Toast ala toastr (buatan sendiri, tanpa library) ----------
+// Stack melayang di pojok kiri bawah area sidebar: webview profil
+// anak menutupi area konten, jadi toast di pojok kanan akan tertutup
+// native webview. Sukses hijau, error merah (lebih lama), info netral;
+// semua ada tombol ✕, auto-hilang, bertumpuk maks 4, jeda saat
+// hover/fokus, ikut tema (CSS vars) + bahasa (render fn disimpan).
+const toastStackEl = document.getElementById("toast-stack");
+const TOAST_MAX = 4;
+const TOAST_TIMEOUTS = { success: 6000, info: 5000, error: 12000 };
+let toasts = [];
+let toastSeq = 0;
+
+function toastReducedMotion() {
+  return typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+
+function renderToast(entry) {
+  const content = entry.render();
+  const title = typeof content === "string" ? "" : content.title || "";
+  const text = typeof content === "string" ? content : content.text || "";
+  entry.titleEl.textContent = title;
+  entry.titleEl.hidden = !title;
+  entry.textEl.textContent = text;
+  entry.closeEl.title = t("errorDismiss");
+  entry.closeEl.setAttribute("aria-label", t("errorDismiss"));
+  if (entry.actionEl && entry.action) {
+    entry.actionEl.textContent = entry.action.label();
+  }
+}
+
+function renderToasts() {
+  for (const entry of toasts) renderToast(entry);
+}
+
+function scheduleToast(entry) {
+  clearTimeout(entry.timer);
+  entry.timer = null;
+  if (!entry.timeout || entry.timeout <= 0) {
+    entry.progressEl.hidden = true;
+    return;
+  }
+  entry.progressEl.hidden = false;
+  entry.startedAt = Date.now();
+  entry.timer = setTimeout(() => dismissToast(entry), entry.remaining);
+  // Restart animasi progress bar sesuai sisa waktu.
+  entry.progressEl.style.animation = "none";
+  void entry.progressEl.offsetWidth;
+  entry.progressEl.style.animation = "";
+  entry.progressEl.style.animationDuration = `${entry.remaining}ms`;
+  entry.progressEl.style.animationPlayState = "running";
+}
+
+function pauseToast(entry) {
+  if (!entry.timer) return;
+  clearTimeout(entry.timer);
+  entry.timer = null;
+  entry.remaining = Math.max(0, entry.remaining - (Date.now() - entry.startedAt));
+  entry.progressEl.style.animationPlayState = "paused";
+}
+
+function resumeToast(entry) {
+  if (entry.timer || !entry.timeout || entry.dismissed) return;
+  if (entry.remaining <= 0) { dismissToast(entry); return; }
+  scheduleToast(entry);
+}
+
+function dismissToast(entry) {
+  if (!entry || entry.dismissed) return;
+  entry.dismissed = true;
+  clearTimeout(entry.timer);
+  toasts = toasts.filter((item) => item !== entry);
+  if (toastReducedMotion()) {
+    entry.el.remove();
+    return;
+  }
+  entry.el.classList.add("toast-leaving");
+  setTimeout(() => entry.el.remove(), 180);
+}
+
+function showToast(kind, render, options = {}) {
+  while (toasts.length >= TOAST_MAX) {
+    dismissToast(toasts.find((item) => item.timeout > 0) || toasts[0]);
+  }
+  const el = document.createElement("div");
+  el.className = `toast toast-${kind}`;
+  el.setAttribute("role", kind === "error" ? "alert" : "status");
+  const iconEl = document.createElement("span");
+  iconEl.className = "toast-icon";
+  iconEl.setAttribute("aria-hidden", "true");
+  iconEl.textContent = kind === "success" ? "✓" : kind === "error" ? "!" : "i";
+  const bodyEl = document.createElement("div");
+  bodyEl.className = "toast-body";
+  const titleEl = document.createElement("p");
+  titleEl.className = "mono toast-title";
+  const textEl = document.createElement("p");
+  textEl.className = "toast-text";
+  bodyEl.append(titleEl, textEl);
+  let actionEl = null;
+  if (options.action) {
+    actionEl = document.createElement("button");
+    actionEl.type = "button";
+    actionEl.className = "toast-action";
+    bodyEl.append(actionEl);
+  }
+  const closeEl = document.createElement("button");
+  closeEl.type = "button";
+  closeEl.className = "toast-close";
+  closeEl.textContent = "✕";
+  const progressEl = document.createElement("span");
+  progressEl.className = "toast-progress";
+  progressEl.setAttribute("aria-hidden", "true");
+  el.append(iconEl, bodyEl, closeEl, progressEl);
+  const timeout = options.timeout !== undefined
+    ? options.timeout : TOAST_TIMEOUTS[kind] || TOAST_TIMEOUTS.info;
+  const entry = {
+    id: ++toastSeq, kind, render, el, titleEl, textEl, closeEl,
+    progressEl, actionEl, action: options.action || null,
+    timeout, remaining: timeout, timer: null, startedAt: 0,
+    dismissed: false,
+    update(nextKind, nextRender, nextTimeout) {
+      entry.kind = nextKind;
+      entry.render = nextRender;
+      entry.el.className = `toast toast-${nextKind}`;
+      entry.el.setAttribute("role", nextKind === "error" ? "alert" : "status");
+      iconEl.textContent = nextKind === "success" ? "✓" : nextKind === "error" ? "!" : "i";
+      entry.timeout = nextTimeout !== undefined
+        ? nextTimeout : TOAST_TIMEOUTS[nextKind] || TOAST_TIMEOUTS.info;
+      entry.remaining = entry.timeout;
+      renderToast(entry);
+      scheduleToast(entry);
+    },
+    dismiss() { dismissToast(entry); },
+  };
+  closeEl.addEventListener("click", () => dismissToast(entry));
+  if (actionEl && entry.action) {
+    actionEl.addEventListener("click", () => {
+      dismissToast(entry);
+      entry.action.onClick();
+    });
+  }
+  el.addEventListener("mouseenter", () => pauseToast(entry));
+  el.addEventListener("mouseleave", () => resumeToast(entry));
+  el.addEventListener("focusin", () => pauseToast(entry));
+  el.addEventListener("focusout", () => resumeToast(entry));
+  toasts.push(entry);
+  toastStackEl.append(el);
+  renderToast(entry);
+  scheduleToast(entry);
+  return entry;
+}
+// TOAST-END
+
+// Error profil/aksi tampil sebagai toast merah; showError(null)
+// membersihkan toast error yang sedang tampil (dipakai sebelum aksi
+// baru). Profil terkait error proxy mendapat tombol Edit rute.
 function showError(render, profileId = null) {
+  if (!render) {
+    for (const entry of [...toasts]) {
+      if (entry.kind === "error") dismissToast(entry);
+    }
+    errorRender = null;
+    errorProfileId = null;
+    return;
+  }
   errorRender = render;
-  errorProfileId = render ? profileId : null;
-  renderError();
+  errorProfileId = profileId;
+  showToast("error", render, profileId ? {
+    action: {
+      label: () => t("errorEditRoute"),
+      onClick: () => {
+        const profile = profiles.find((p) => p.id === profileId);
+        if (profile) openRouteDialog(profile, null);
+      },
+    },
+  } : {});
 }
-document.getElementById("error-close").addEventListener("click", () => showError(null));
-document.getElementById("error-route").addEventListener("click", () => {
-  const profile = profiles.find((p) => p.id === errorProfileId);
-  showError(null);
-  if (profile) openRouteDialog(profile, null);
-});
 function renderSkillError() {
   skillErrorEl.textContent = skillErrorRender ? skillErrorRender() : "";
   skillErrorEl.hidden = !skillErrorRender;
@@ -1087,13 +1239,6 @@ function showSupporterMessage(render) {
   supporterMessageRender = render;
   renderSupporterMessage();
 }
-function renderNotice() {
-  if (!noticeRender) return;
-  const notice = noticeRender();
-  installNoticeTitleEl.textContent = notice.title;
-  installNoticeTextEl.textContent = notice.text;
-}
-
 function activeProfile() {
   return profiles.find((p) => p.active) || null;
 }
@@ -2038,15 +2183,8 @@ document.getElementById("update-dismiss").addEventListener("click", () => {
 // membuat profil lewat add_profile/update_profile_route yang sama
 // seperti UI manual — batas tier ditegakkan backend dan direncanakan
 // jujur di depan (planImport), bentrok nama diganti nama jelas.
-let backupNoticeRender = null;
-function renderBackupNotice() {
-  const el = document.getElementById("backup-notice");
-  el.hidden = !backupNoticeRender;
-  el.textContent = backupNoticeRender ? backupNoticeRender() : "";
-}
-function showBackupNotice(render) {
-  backupNoticeRender = render;
-  renderBackupNotice();
+function showBackupNotice(render, kind = "success") {
+  showToast(kind, render);
 }
 
 document.getElementById("export-profiles").addEventListener("click", async () => {
@@ -2067,7 +2205,7 @@ document.getElementById("export-profiles").addEventListener("click", async () =>
       return text;
     });
   } catch (e) {
-    showBackupNotice(() => t("exportFailed", { detail: backendErrorText(e) }));
+    showBackupNotice(() => t("exportFailed", { detail: backendErrorText(e) }), "error");
   }
 });
 
@@ -2080,19 +2218,19 @@ importFileEl.addEventListener("change", async () => {
   const file = importFileEl.files && importFileEl.files[0];
   if (!file) return;
   if (file.size > 1024 * 1024) {
-    showBackupNotice(() => t("importTooLarge"));
+    showBackupNotice(() => t("importTooLarge"), "error");
     return;
   }
   let data;
   try {
     data = JSON.parse(await file.text());
   } catch {
-    showBackupNotice(() => t("importInvalid", { reason: "json" }));
+    showBackupNotice(() => t("importInvalid", { reason: "json" }), "error");
     return;
   }
   const validated = validateImportData(data);
   if (!validated.ok) {
-    showBackupNotice(() => t("importInvalid", { reason: validated.reason }));
+    showBackupNotice(() => t("importInvalid", { reason: validated.reason }), "error");
     return;
   }
   await fetchSupporter();
@@ -2368,31 +2506,13 @@ listen("popup-changed", (event) => {
   popupDomainEl.title = popup ? popup.url : "";
 });
 
-// Toast unduhan: Rust mengirim { state, file } hanya ke
-// frontend utama. Toast tinggal di sidebar (selalu terlihat, tidak
-// tertutup webview anak, tidak menutupi layar), mengikuti bahasa
-// terpilih saat tampil (termasuk bila bahasa diganti saat toast
-// masih tampil), dan hilang sendiri setelah ~5 detik. Unduhan
-// berikutnya mengganti isi toast dan mengulang hitung mundurnya.
+// Toast unduhan: Rust mengirim { state, file } hanya ke frontend
+// utama. Satu toast yang sama diperbarui started -> saved/failed
+// (started menempel sampai selesai tapi tetap bisa ditutup ✕;
+// saved hilang 6 detik, failed 12 detik), mengikuti bahasa terpilih
+// termasuk bila bahasa diganti saat toast masih tampil.
 let downloadToast = null; // { state, file } yang sedang tampil
-let downloadToastTimer = null;
-
-function renderDownloadToast() {
-  if (!downloadToast) {
-    downloadToastEl.hidden = true;
-    downloadToastEl.textContent = "";
-    return;
-  }
-  const key = {
-    started: "downloadStarted",
-    saved: "downloadSaved",
-    failed: "downloadFailed",
-  }[downloadToast.state];
-  downloadToastEl.textContent = t(key, { file: downloadToast.file });
-  downloadToastEl.dataset.state = downloadToast.state;
-  downloadToastEl.title = downloadToast.file;
-  downloadToastEl.hidden = false;
-}
+let downloadToastHandle = null;
 
 listen("download-changed", (event) => {
   const payload = event.payload;
@@ -2405,12 +2525,23 @@ listen("download-changed", (event) => {
     return;
   }
   downloadToast = { state: payload.state, file: payload.file };
-  renderDownloadToast();
-  clearTimeout(downloadToastTimer);
-  downloadToastTimer = setTimeout(() => {
-    downloadToast = null;
-    renderDownloadToast();
-  }, 5000);
+  const render = () => {
+    const key = {
+      started: "downloadStarted",
+      saved: "downloadSaved",
+      failed: "downloadFailed",
+    }[downloadToast.state];
+    return t(key, { file: downloadToast.file });
+  };
+  const kind = payload.state === "failed" ? "error"
+    : payload.state === "saved" ? "success" : "info";
+  const timeout = payload.state === "started" ? 0 : undefined;
+  if (downloadToastHandle && !downloadToastHandle.dismissed) {
+    downloadToastHandle.update(kind, render, timeout);
+  } else {
+    downloadToastHandle = showToast(kind, render, { timeout });
+  }
+  downloadToastHandle.el.title = payload.file;
 });
 
 document.getElementById("popup-close").addEventListener("click", async () => {
@@ -3045,12 +3176,10 @@ document.getElementById("copy-close").addEventListener("click", () => {
 async function finishInstall(skill, target) {
   recordInstalled(target.id, skill.id);
   renderCatalog();
-  noticeRender = () => ({
+  showToast("success", () => ({
     title: t("installCopiedTitle"),
     text: t("installCopiedText", { skill: skill.name, profile: target.name }),
-  });
-  renderNotice();
-  installNoticeEl.hidden = false;
+  }), { timeout: 9000 });
   try {
     // Aktifkan profil tujuan di jendela yang sama; Rust sekaligus
     // keluar dari mode skill dan menampilkan webview profil itu.
@@ -3060,11 +3189,6 @@ async function finishInstall(skill, target) {
   }
   refresh();
 }
-
-document.getElementById("install-notice-close").addEventListener("click", () => {
-  installNoticeEl.hidden = true;
-  noticeRender = null;
-});
 
 // ---------- Cari skill via Muse ----------
 // Pengguna menyebut topik; prompt yang disalin menyuruh Muse di profil
@@ -3078,12 +3202,10 @@ function askClaudePrompt(topic) {
 }
 
 async function finishAsk(topic, target) {
-  noticeRender = () => ({
+  showToast("success", () => ({
     title: t("askCopiedTitle"),
     text: t("askCopiedText", { topic, profile: target.name }),
-  });
-  renderNotice();
-  installNoticeEl.hidden = false;
+  }), { timeout: 9000 });
   try {
     await invoke("open_profile", { id: target.id });
   } catch (e) {
@@ -3331,7 +3453,7 @@ function applyLanguage() {
   addToggleEl.textContent = t(formEl.hidden ? "addProfile" : "closeAdd");
   syncTargetOptions();
   applyModeUi();
-  renderError();
+  renderToasts();
   renderSkillError();
   renderRenameError();
   renderRouteError();
@@ -3339,10 +3461,7 @@ function applyLanguage() {
   renderSupporter();
   renderSupporterMessage();
   renderUpdateBanner();
-  renderBackupNotice();
   renderZoom();
-  renderNotice();
-  renderDownloadToast();
   if (pendingDelete) {
     document.getElementById("delete-title").textContent =
       t("deleteDialogTitle", { name: pendingDelete.name });

@@ -460,7 +460,7 @@ button:focus-visible, input:focus-visible {
   word-break: break-all;
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { transition: none !important; animation: none !important; }
 }
 
 /* ---------- Menu sidebar + notice install ---------- */
@@ -489,14 +489,6 @@ button:focus-visible, input:focus-visible {
 .menu-icon { flex: none; display: grid; place-items: center; width: 2rem; }
 .menu-hint { margin-left: auto; color: var(--sidebar-faint); font-size: .78rem; }
 .menu-item.active .menu-hint { color: var(--menu-active-text); }
-.install-notice {
-  border: 1px solid var(--notice-border);
-  background: var(--notice-bg);
-  border-radius: var(--radius);
-  padding: .8rem .9rem;
-}
-.install-notice .mono { color: var(--accent-soft); margin: 0 0 .3rem; }
-.install-notice p { color: var(--sidebar-text); font-size: .88rem; margin: 0; }
 .notice-close {
   margin-top: .55rem;
   padding: .35rem .8rem;
@@ -511,29 +503,107 @@ button:focus-visible, input:focus-visible {
 }
 .notice-close:hover { border-color: var(--accent-soft); color: var(--accent-soft); }
 
-/* Toast unduhan: kartu kecil di aliran sidebar, jadi selalu
-   terlihat dan tidak tertutup webview anak / tidak menutupi layar.
-   Warna orbit bengkel mengikuti state: mint saat mengunduh, teal
-   lebih tegas saat tersimpan, rust saat gagal. */
-.download-toast {
-  flex: none;
+/* ---------- Toast ala toastr (buatan sendiri) ---------- */
+/* Stack melayang di pojok kiri bawah area sidebar (webview profil
+   anak menutupi area konten, jadi pojok kanan tidak terlihat).
+   Warna dari token tema aktif: sukses aksen tema, error rust/danger,
+   info netral. Progress bar menunjukkan sisa waktu auto-hilang. */
+.toast-stack {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  width: min(272px, calc(var(--sidebar-width) - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  z-index: 90;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
   border: 1px solid var(--notice-border);
   border-left: 4px solid var(--accent-soft);
-  background: var(--notice-bg);
+  background: var(--sidebar-bg);
   color: var(--sidebar-text);
   border-radius: var(--radius);
-  padding: .6rem .75rem;
+  padding: .65rem .7rem .8rem;
   font-size: .86rem;
   line-height: 1.4;
-  overflow-wrap: anywhere;
-  animation: dialog-in .16s ease-out;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .35);
+  overflow: hidden;
+  animation: toast-in .18s ease-out;
 }
-.download-toast[hidden] { display: none; }
-.download-toast[data-state="saved"] { border-left-color: var(--accent); }
-.download-toast[data-state="failed"] {
+.toast-success { border-left-color: var(--accent); }
+.toast-error {
   border-color: var(--toast-failed-border);
   border-left-color: var(--low);
-  background: var(--toast-failed-bg);
+}
+.toast-leaving { opacity: 0; transform: translateY(6px); transition: opacity .18s, transform .18s; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.toast-icon {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: .8rem;
+  background: var(--notice-bg);
+  color: var(--accent-soft);
+  border: 1px solid var(--notice-border);
+}
+.toast-success .toast-icon { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.toast-error .toast-icon { background: var(--danger); color: var(--danger-ink); border-color: var(--danger); }
+.toast-body { flex: 1; min-width: 0; }
+.toast-title { color: var(--accent-soft); margin: 0 0 .2rem; }
+.toast-error .toast-title { color: var(--low); }
+.toast-text { margin: 0; overflow-wrap: anywhere; }
+.toast-action {
+  margin-top: .45rem;
+  padding: .3rem .7rem;
+  border-radius: 999px;
+  border: 1px solid var(--search-border);
+  background: none;
+  color: var(--sidebar-text);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.toast-action:hover { border-color: var(--accent-soft); color: var(--accent-soft); }
+.toast-close {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--sidebar-muted);
+  font: inherit;
+  cursor: pointer;
+  padding: .1rem .3rem;
+  border-radius: 6px;
+}
+.toast-close:hover { color: var(--sidebar-text); }
+.toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--accent-soft);
+  transform-origin: left;
+  animation: toast-progress linear forwards;
+}
+.toast-error .toast-progress { background: var(--low); }
+@keyframes toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 
 /* ---------- Halaman Katalog Skill ---------- */
@@ -1051,7 +1121,6 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
 }
 .backup-btn:hover { border-color: var(--accent-soft); color: var(--accent-soft); }
 .backup-btn:disabled { opacity: .55; cursor: default; }
-.backup-notice { overflow-wrap: anywhere; }
 .zoom-controls { display: flex; align-items: center; gap: .25rem; }
 .zoom-btn { min-width: 2rem; }
 .zoom-value {

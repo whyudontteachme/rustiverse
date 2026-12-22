@@ -10690,6 +10690,76 @@
    "source_url": "https://github.com/Leonxlnx/taste-skill",
    "skill_url": "https://raw.githubusercontent.com/Leonxlnx/taste-skill/main/skills/taste-copywriting/SKILL.md",
    "verified": false
+  },
+  {
+   "id": "muse-video-prompts",
+   "name": "Muse Video Prompts (apimodels)",
+   "description": "Koleksi 204 prompt Muse Video dari X, tiap prompt dikreditkan ke pembuatnya dan ditandai perlu gambar referensi atau tidak.",
+   "category": "media",
+   "license": "CC-BY-4.0",
+   "source_url": "https://github.com/apimodels/muse-video-prompts",
+   "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/muse-video-prompts/SKILL.md",
+   "verified": false
+  },
+  {
+   "id": "awesome-muse-prompts",
+   "name": "Awesome Muse Prompts (museaigen)",
+   "description": "Koleksi prompt Muse Image & Muse Video dengan pratinjau visual, sumber, dan dataset JSON terstruktur.",
+   "category": "media",
+   "license": "MIT",
+   "source_url": "https://github.com/museaigen/awesome-muse-prompts",
+   "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/awesome-muse-prompts/SKILL.md",
+   "verified": false
+  },
+  {
+   "id": "awesome-muse-video-2-prompts",
+   "name": "Awesome Muse Video 2 Prompts (xianyu110)",
+   "description": "Indeks 1.300+ prompt Muse Video 2 yang disinkronkan harian dari banyak sumber upstream.",
+   "category": "media",
+   "license": "MIT",
+   "source_url": "https://github.com/xianyu110/awesome-muse-video-2-prompts",
+   "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/awesome-muse-video-2-prompts/SKILL.md",
+   "verified": false
+  },
+  {
+   "id": "smixs-visual-skills-image",
+   "name": "visual-skills: image (smixs)",
+   "description": "Skill sutradara gambar AI: keyframe, character sheet, dan prompt gambar sinematik (Nano Banana, GPT Image) dengan dramaturgi dan blocking.",
+   "category": "media",
+   "license": "CC-BY-4.0",
+   "source_url": "https://github.com/smixs/visual-skills",
+   "skill_url": "https://raw.githubusercontent.com/smixs/visual-skills/main/image/SKILL.md",
+   "verified": false
+  },
+  {
+   "id": "smixs-visual-skills-video",
+   "name": "visual-skills: video (smixs)",
+   "description": "Skill sutradara video AI: storyboard, shot list, dan prompt Seedance/Kling/Veo dengan dramaturgi, kamera, cahaya, dan kontinuitas karakter.",
+   "category": "media",
+   "license": "CC-BY-4.0",
+   "source_url": "https://github.com/smixs/visual-skills",
+   "skill_url": "https://raw.githubusercontent.com/smixs/visual-skills/main/video/SKILL.md",
+   "verified": false
+  },
+  {
+   "id": "muse-video-prompt-skill",
+   "name": "muse-video-prompt-skill (masonmosen)",
+   "description": "Workflow prompt Muse Video bawaan: template enam bagian, generasi, penyambungan multi-segmen, dan verifikasi frame.",
+   "category": "media",
+   "license": "MIT",
+   "source_url": "https://github.com/masonmosen/muse-video-prompt-skill",
+   "skill_url": "https://raw.githubusercontent.com/masonmosen/muse-video-prompt-skill/master/SKILL.md",
+   "verified": false
+  },
+  {
+   "id": "luojiangyong-muse-video-skill",
+   "name": "muse-video-skill (LuoJiangYong)",
+   "description": "Mesin kru film virtual berbahasa Mandarin: ide ke naskah, storyboard, art direction, dan prompt, dengan pustaka 38 kasus dan enam peran.",
+   "category": "media",
+   "license": "MIT",
+   "source_url": "https://github.com/LuoJiangYong/muse-video-skill",
+   "skill_url": "https://raw.githubusercontent.com/LuoJiangYong/muse-video-skill/main/SKILL.md",
+   "verified": false
   }
  ]
 }

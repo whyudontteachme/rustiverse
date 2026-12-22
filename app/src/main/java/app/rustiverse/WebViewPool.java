@@ -377,6 +377,10 @@ public final class WebViewPool {
         cookies.setAcceptThirdPartyCookies(webView, true);
 
         Entry entry = new Entry(profileId, webViewProfileName, webView, wrapper);
+        // Penangkap file lampiran sejak document-start (origin
+        // muse.ai saja): blob pratinjau tidak bisa di-fetch
+        // setelah klik, jadi file dititipkan sebelum klik.
+        Downloads.installCapture(webView);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -406,6 +410,16 @@ public final class WebViewPool {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return handleUrl(view, url, entry);
+            }
+
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(
+                    WebView view, WebResourceRequest request) {
+                // Cache respons file lampiran (pratinjau iframe
+                // sandbox mengambil file lewat https): lapis kedua
+                // unduhan blob. Kandidat lain tidak disentuh.
+                return Downloads.interceptFile(view,
+                        entry.webViewProfileName, request);
             }
 
             @Override

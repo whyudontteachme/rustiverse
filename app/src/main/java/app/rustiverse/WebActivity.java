@@ -915,7 +915,15 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true);
         popupArmed = false;
         popupDomain.setText("");
+        Downloads.installCapture(popup);
         popup.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(
+                    WebView view, android.webkit.WebResourceRequest request) {
+                return Downloads.interceptFile(view, e.webViewProfileName,
+                        request);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view,
                                                     android.webkit.WebResourceRequest request) {

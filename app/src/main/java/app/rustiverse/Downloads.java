@@ -15,16 +15,30 @@ import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.widget.Toast;
 
 import androidx.webkit.Profile;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import androidx.webkit.ProfileStore;
 
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -167,6 +181,342 @@ final class Downloads {
         }
     }
 
+
+    // --- Penangkap file sejak awal (document-start, origin muse.ai) ---
+    //
+    // Bukti HP pengguna: blob pratinjau lampiran tidak bisa di-fetch
+    // setelah klik Unduh (iframe sandbox opaque-origin dan/atau blob
+    // dicabut halaman). Jadi file ditangkap SEBELUM klik:
+    // - hook URL.createObjectURL: Blob disimpan apa adanya;
+    // - hook fetch/XHR: respons file-like di-clone dan disimpan;
+    // - klik anchor download blob: di frame mana pun yang script ini
+    //   jalan, isinya dikirim postMessage ke frame atas.
+    // Semua titipan hanya di memori halaman muse.ai profil itu
+    // sendiri; Java mengambilnya lewat evaluateJavascript hanya
+    // setelah pengguna mengetuk Unduh (DownloadListener). Tidak ada
+    // addJavascriptInterface. Script hanya dipasang untuk origin
+    // muse.ai + subdomainnya, bukan situs eksternal di popup.
+    static void installCapture(WebView webView) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(
+                    WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+            java.util.Set<String> rules = new java.util.HashSet<>(
+                    java.util.Arrays.asList("https://muse.ai",
+                            "https://*.muse.ai"));
+            WebViewCompat.addDocumentStartJavaScript(webView,
+                    CAPTURE_SCRIPT, rules);
+        } catch (Exception ignored) {
+            // WebView lama: jalur fetch-blob + cache intercept tetap ada.
+        }
+    }
+
+    private static final String CAPTURE_SCRIPT =
+            "(function(){if(window.__rdl_installed)return;"
+            + "window.__rdl_installed=1;"
+            + "var MAX=" + MAX_IN_MEMORY_BYTES + ";"
+            + "window.__rdl_stash=window.__rdl_stash||[];"
+            + "var byUrl={};"
+            + "function fileLike(ct,cd){ct=(ct||'').toLowerCase();"
+            + "if(cd&&/attachment/i.test(cd))return true;"
+            + "if(!ct)return false;"
+            + "if(/text\\/html|application\\/json|text\\/css|javascript|text\\/plain/.test(ct))return false;"
+            + "return /^(application|image|audio|video|font)\\//.test(ct);}"
+            + "function nameFrom(cd){if(!cd)return '';"
+            + "var m=/filename\\*?=(?:UTF-8'')?\"?([^\";]+)/i.exec(cd);"
+            + "try{return m?decodeURIComponent(m[1]):'';}catch(e){return m?m[1]:'';}}"
+            + "function stash(blob,name){try{"
+            + "if(!blob||!blob.size||blob.size>MAX)return;"
+            + "var s=window.__rdl_stash;"
+            + "for(var i=0;i<s.length;i++)if(s[i].blob===blob){"
+            + "if(name&&!s[i].name)s[i].name=name;s[i].time=Date.now();return;}"
+            + "s.push({blob:blob,name:name||'',type:blob.type||'',"
+            + "size:blob.size,time:Date.now()});"
+            + "var total=0;for(var j=0;j<s.length;j++)total+=s[j].size;"
+            + "while(s.length>6||total>MAX*2){total-=s[0].size;s.shift();}"
+            + "}catch(e){}}"
+            + "try{var origCreate=URL.createObjectURL.bind(URL);"
+            + "URL.createObjectURL=function(o){var u=origCreate(o);"
+            + "try{if(o instanceof Blob){byUrl[u]=o;stash(o,'');}}catch(e){}"
+            + "return u;};}catch(e){}"
+            + "try{var origFetch=window.fetch;"
+            + "window.fetch=function(){var p=origFetch.apply(this,arguments);"
+            + "try{p.then(function(r){try{"
+            + "var ct=r.headers.get('content-type')||'';"
+            + "var cd=r.headers.get('content-disposition')||'';"
+            + "if(r.ok&&fileLike(ct,cd)){var nm=nameFrom(cd);"
+            + "r.clone().blob().then(function(b){stash(b,nm);})"
+            + ".catch(function(){});}}catch(e){}})"
+            + ".catch(function(){});}catch(e){}"
+            + "return p;};}catch(e){}"
+            + "try{var XO=XMLHttpRequest.prototype.open;"
+            + "var XS=XMLHttpRequest.prototype.send;"
+            + "XMLHttpRequest.prototype.open=function(m,u){"
+            + "this.__rdl_url=u;return XO.apply(this,arguments);};"
+            + "XMLHttpRequest.prototype.send=function(){var x=this;"
+            + "try{x.addEventListener('load',function(){try{"
+            + "var ct=x.getResponseHeader('content-type')||'';"
+            + "var cd=x.getResponseHeader('content-disposition')||'';"
+            + "if(!fileLike(ct,cd))return;"
+            + "var nm=nameFrom(cd);"
+            + "if(x.responseType==='blob'&&x.response)stash(x.response,nm);"
+            + "else if(x.responseType==='arraybuffer'&&x.response)"
+            + "stash(new Blob([x.response],{type:ct}),nm);"
+            + "}catch(e){}});}catch(e){}"
+            + "return XS.apply(this,arguments);};}catch(e){}"
+            + "try{window.addEventListener('message',function(ev){try{"
+            + "var d=ev.data;if(d&&d.__rdl_file&&d.buf){"
+            + "stash(new Blob([d.buf],{type:d.type||''}),d.name||'');}"
+            + "}catch(e){}});}catch(e){}"
+            + "try{document.addEventListener('click',function(ev){try{"
+            + "var a=ev.target&&ev.target.closest"
+            + "?ev.target.closest('a[download]'):null;"
+            + "if(!a||!a.href||a.href.indexOf('blob:')!==0)return;"
+            + "var nm=a.download||'';"
+            + "var send=function(blob){if(!blob)return;stash(blob,nm);"
+            + "if(window.top&&window.top!==window){"
+            + "blob.arrayBuffer().then(function(buf){"
+            + "window.top.postMessage({__rdl_file:1,name:nm,"
+            + "type:blob.type||'',buf:buf},'*',[buf]);})"
+            + ".catch(function(){});}};"
+            + "if(byUrl[a.href])send(byUrl[a.href]);"
+            + "else fetch(a.href).then(function(r){return r.blob();})"
+            + ".then(send).catch(function(){});"
+            + "}catch(e){}},true);}catch(e){}"
+            + "})()";
+
+    // --- Cache respons file dari shouldInterceptRequest ---
+    //
+    // Lapis kedua: pratinjau yang mengambil file lewat https dari
+    // dalam iframe sandbox tidak terlihat hook JS frame atas, tapi
+    // permintaannya tetap lewat WebViewClient. Permintaan GET yang
+    // mirip file diambil sendiri dengan header + cookie profil
+    // pemilik, isinya di-cache per WebView, responsnya diteruskan
+    // apa adanya ke halaman. Blob yang gagal di-fetch lalu dilayani
+    // dari cache ini. Hanya kandidat mirip file yang disentuh;
+    // permintaan lain tidak diutak-atik.
+    private static final class CachedFile {
+        final String name;
+        final String mime;
+        final byte[] bytes;
+        final long time;
+        CachedFile(String name, String mime, byte[] bytes) {
+            this.name = name;
+            this.mime = mime;
+            this.bytes = bytes;
+            this.time = SystemClock.uptimeMillis();
+        }
+    }
+
+    private static final Map<WebView, List<CachedFile>> FILE_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** Kandidat file: GET https non-main-frame, jalur mirip file. */
+    static boolean isFileCandidate(WebResourceRequest request) {
+        if (request == null || request.isForMainFrame()) return false;
+        if (!"GET".equalsIgnoreCase(request.getMethod())) return false;
+        Uri uri = request.getUrl();
+        if (!"https".equals(uri.getScheme())) return false;
+        String dest = "";
+        Map<String, String> headers = request.getRequestHeaders();
+        if (headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                if ("sec-fetch-dest".equalsIgnoreCase(e.getKey())) {
+                    dest = e.getValue() == null ? "" : e.getValue();
+                }
+            }
+        }
+        if (!dest.isEmpty() && !"empty".equals(dest)
+                && !"object".equals(dest) && !"embed".equals(dest)
+                && !"iframe".equals(dest)) return false;
+        String path = uri.getPath() == null ? ""
+                : uri.getPath().toLowerCase(java.util.Locale.ROOT);
+        for (String hint : new String[]{"/file", "attachment",
+                "download", "/media", "/content", "/blob", "/upload"}) {
+            if (path.contains(hint)) return true;
+        }
+        for (String ext : new String[]{".apk", ".zip", ".pdf", ".docx",
+                ".xlsx", ".pptx", ".mp4", ".mp3", ".png", ".jpg",
+                ".jpeg", ".gif", ".webp", ".csv", ".txt", ".md"}) {
+            if (path.endsWith(ext)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Ambil kandidat file sendiri + cache isinya. Null = biarkan
+     * WebView memuat seperti biasa (termasuk bila pengambilan gagal,
+     * halaman tidak boleh ikut rusak karena cache).
+     */
+    static WebResourceResponse interceptFile(WebView view,
+                                             String webViewProfileName,
+                                             WebResourceRequest request) {
+        if (!isFileCandidate(request)) return null;
+        String url = request.getUrl().toString();
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            Map<String, String> headers = request.getRequestHeaders();
+            if (headers != null) {
+                for (Map.Entry<String, String> e : headers.entrySet()) {
+                    String k = e.getKey();
+                    if (k == null || e.getValue() == null) continue;
+                    if (k.equalsIgnoreCase("host")
+                            || k.equalsIgnoreCase("content-length")
+                            || k.equalsIgnoreCase("accept-encoding")) continue;
+                    conn.setRequestProperty(k, e.getValue());
+                }
+            }
+            String cookie = cookieFor(webViewProfileName, url);
+            if (cookie != null && !cookie.isEmpty()) {
+                conn.setRequestProperty("Cookie", cookie);
+            }
+            int status = conn.getResponseCode();
+            String disposition = conn.getHeaderField("Content-Disposition");
+            String contentType = conn.getContentType();
+            String mime = validMime(contentType);
+            boolean attachment = disposition != null
+                    && disposition.toLowerCase(java.util.Locale.ROOT)
+                            .contains("attachment");
+            boolean fileLike = attachment || (mime != null
+                    && !mime.equals("text/html")
+                    && !mime.equals("application/json")
+                    && !mime.equals("text/css")
+                    && !mime.contains("javascript"));
+            // Set-Cookie diteruskan ke jar profil pemilik.
+            storeCookies(webViewProfileName, url, conn);
+            Map<String, String> outHeaders = new HashMap<>();
+            for (Map.Entry<String, List<String>> e
+                    : conn.getHeaderFields().entrySet()) {
+                if (e.getKey() == null || e.getValue() == null
+                        || e.getValue().isEmpty()) continue;
+                String k = e.getKey();
+                if (k.equalsIgnoreCase("content-encoding")
+                        || k.equalsIgnoreCase("transfer-encoding")
+                        || k.equalsIgnoreCase("connection")
+                        || k.equalsIgnoreCase("set-cookie")) continue;
+                outHeaders.put(k, e.getValue().get(0));
+            }
+            String encoding = null;
+            if (contentType != null && contentType.contains("charset=")) {
+                encoding = contentType.substring(
+                        contentType.indexOf("charset=") + 8).split(";")[0].trim();
+            }
+            InputStream in = status >= 400 ? conn.getErrorStream()
+                    : conn.getInputStream();
+            if (in == null) return null;
+            long length = conn.getContentLengthLong();
+            if (status == 200 && fileLike && length <= MAX_IN_MEMORY_BYTES) {
+                byte[] bytes = readCapped(in, MAX_IN_MEMORY_BYTES);
+                if (bytes != null) {
+                    String name = fileNameFor(url, disposition, mime);
+                    cacheFile(view, new CachedFile(name, mime, bytes));
+                    return new WebResourceResponse(mime, encoding, status,
+                            reasonPhrase(status), outHeaders,
+                            new ByteArrayInputStream(bytes));
+                }
+                // Lebih besar dari batas cache: halaman tetap dapat
+                // isinya lewat pengambilan ulang WebView.
+                return null;
+            }
+            return new WebResourceResponse(mime, encoding, status,
+                    reasonPhrase(status), outHeaders, in);
+        } catch (Exception e) {
+            if (conn != null) conn.disconnect();
+            return null;
+        }
+    }
+
+    private static String reasonPhrase(int status) {
+        switch (status) {
+            case 200: return "OK";
+            case 201: return "Created";
+            case 204: return "No Content";
+            case 301: return "Moved Permanently";
+            case 302: return "Found";
+            case 304: return "Not Modified";
+            case 400: return "Bad Request";
+            case 401: return "Unauthorized";
+            case 403: return "Forbidden";
+            case 404: return "Not Found";
+            case 500: return "Internal Server Error";
+            default: return status < 400 ? "OK" : "Error";
+        }
+    }
+
+    private static byte[] readCapped(InputStream in, long cap)
+            throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            if (out.size() + n > cap) return null;
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    private static void storeCookies(String webViewProfileName, String url,
+                                     HttpURLConnection conn) {
+        try {
+            List<String> cookies = conn.getHeaderFields().get("Set-Cookie");
+            if (cookies == null) return;
+            CookieManager manager;
+            if (MainActivity.multiProfileSupported()) {
+                Profile profile = ProfileStore.getInstance()
+                        .getProfile(webViewProfileName);
+                if (profile == null) return;
+                manager = profile.getCookieManager();
+            } else {
+                manager = CookieManager.getInstance();
+            }
+            for (String cookie : cookies) manager.setCookie(url, cookie);
+        } catch (Exception ignored) {
+            // Cookie gagal disimpan tidak boleh mematahkan halaman.
+        }
+    }
+
+    private static void cacheFile(WebView view, CachedFile file) {
+        synchronized (FILE_CACHE) {
+            List<CachedFile> list = FILE_CACHE.get(view);
+            if (list == null) {
+                list = new ArrayList<>();
+                FILE_CACHE.put(view, list);
+            }
+            list.add(file);
+            long total = 0;
+            for (CachedFile f : list) total += f.bytes.length;
+            while (list.size() > 6 || total > MAX_IN_MEMORY_BYTES * 2) {
+                total -= list.remove(0).bytes.length;
+            }
+        }
+    }
+
+    /** Cache terbaik untuk unduhan blob yang gagal: ukuran/nama cocok,
+     *  atau yang paling baru dalam 5 menit. */
+    private static CachedFile cachedFor(WebView view, String fileName,
+                                        long contentLength) {
+        synchronized (FILE_CACHE) {
+            List<CachedFile> list = FILE_CACHE.get(view);
+            if (list == null || list.isEmpty()) return null;
+            CachedFile best = null;
+            for (CachedFile f : list) {
+                if (contentLength > 0 && f.bytes.length == contentLength) {
+                    best = f;
+                } else if (best == null && fileName != null
+                        && fileName.equals(f.name)) {
+                    best = f;
+                }
+            }
+            if (best != null) return best;
+            CachedFile last = list.get(list.size() - 1);
+            return SystemClock.uptimeMillis() - last.time < 300_000
+                    ? last : null;
+        }
+    }
+
     // --- blob: ambil isi dari konteks halaman pemilik ---
 
     private static void startBlob(Context app, WebView owner, String url,
@@ -234,18 +584,11 @@ final class Downloads {
                 + "attempt(0);"
                 + "return 'STARTED';})()";
         BlobFetch fetch = new BlobFetch(app, owner, key, fileName, mimeType,
-                onSuccess);
-        try {
-            owner.evaluateJavascript(script, result -> {
-                if (!"STARTED".equals(jsString(result))) {
-                    fetch.fail(Strings.t("download_failed_blob"));
-                } else {
-                    fetch.poll();
-                }
-            });
-        } catch (Exception e) {
-            toast(app, Strings.t("download_failed"));
-        }
+                contentLength, script, onSuccess);
+        // Urutan jalur: titipan penangkap document-start (paling
+        // andal, file ditangkap sebelum klik) -> fetch blob dari
+        // frame same-origin -> cache intercept https -> toast jujur.
+        fetch.pollStash(0);
     }
 
     /** Polling state titipan blob lalu ambil base64-nya ber-chunk. */
@@ -255,6 +598,8 @@ final class Downloads {
         private final String key;
         private String fileName;
         private String mimeType;
+        private final long contentLength;
+        private final String frameScript;
         private final Runnable onSuccess;
         private final Handler main = new Handler(Looper.getMainLooper());
         private final long deadline = SystemClock.uptimeMillis() + BLOB_TIMEOUT_MS;
@@ -262,13 +607,101 @@ final class Downloads {
         private boolean done;
 
         BlobFetch(Context app, WebView owner, String key, String fileName,
-                  String mimeType, Runnable onSuccess) {
+                  String mimeType, long contentLength, String frameScript,
+                  Runnable onSuccess) {
             this.app = app;
             this.owner = owner;
             this.key = key;
             this.fileName = fileName;
             this.mimeType = mimeType;
+            this.contentLength = contentLength;
+            this.frameScript = frameScript;
             this.onSuccess = onSuccess;
+        }
+
+        /**
+         * Cari file di titipan penangkap frame atas. Titipan dari
+         * iframe bisa tiba sedikit setelah klik (postMessage), jadi
+         * tunggu sampai ~6 detik sebelum jatuh ke fetch blob.
+         */
+        void pollStash(int attempt) {
+            if (done) return;
+            String pick = "(function(){var k=" + JSONObject.quote(key) + ";"
+                    + "var wantSize=" + contentLength + ";"
+                    + "var wantName=" + JSONObject.quote(fileName) + ";"
+                    + "window.__rdl_state=window.__rdl_state||{};"
+                    + "window.__rdl_data=window.__rdl_data||{};"
+                    + "window.__rdl_meta=window.__rdl_meta||{};"
+                    + "if(window.__rdl_state[k])return window.__rdl_state[k];"
+                    + "var s=window.__rdl_stash||[];var best=null;"
+                    + "for(var i=0;i<s.length;i++){var it=s[i];"
+                    + "if(Date.now()-it.time>600000)continue;"
+                    + "if(wantSize>0&&it.size===wantSize)best=it;"
+                    + "else if(!best&&wantName&&it.name===wantName)best=it;}"
+                    + "if(!best&&s.length){var last=s[s.length-1];"
+                    + "if(Date.now()-last.time<120000)best=last;}"
+                    + "if(!best)return 'WAIT';"
+                    + "window.__rdl_state[k]='PENDING';"
+                    + "window.__rdl_meta[k]=JSON.stringify("
+                    + "{type:best.type||'',name:best.name||''});"
+                    + "best.blob.arrayBuffer().then(function(buf){"
+                    + "var bytes=new Uint8Array(buf);var out='';"
+                    + "for(var i=0;i<bytes.length;i+=32766){"
+                    + "out+=btoa(String.fromCharCode.apply(null,"
+                    + "bytes.subarray(i,Math.min(i+32766,bytes.length))));}"
+                    + "window.__rdl_data[k]=out;"
+                    + "window.__rdl_state[k]='READY:'+out.length;})"
+                    + ".catch(function(){window.__rdl_state[k]='ERR';});"
+                    + "return 'PENDING';})()";
+            try {
+                owner.evaluateJavascript(pick, result -> {
+                    if (done) return;
+                    String state = jsString(result);
+                    if ("WAIT".equals(state) && attempt < 24) {
+                        main.postDelayed(() -> pollStash(attempt + 1),
+                                BLOB_POLL_MS);
+                    } else if ("WAIT".equals(state)) {
+                        startFrameFetch();
+                    } else {
+                        poll();
+                    }
+                });
+            } catch (Exception e) {
+                startFrameFetch();
+            }
+        }
+
+        /** Jalur lama: fetch blob dari frame same-origin. */
+        private void startFrameFetch() {
+            if (done) return;
+            try {
+                owner.evaluateJavascript(frameScript, result -> {
+                    if (done) return;
+                    if (!"STARTED".equals(jsString(result))) {
+                        cacheFallback();
+                    } else {
+                        poll();
+                    }
+                });
+            } catch (Exception e) {
+                cacheFallback();
+            }
+        }
+
+        /** Lapis terakhir sebelum menyerah: cache intercept https. */
+        void cacheFallback() {
+            if (done) return;
+            CachedFile cached = cachedFor(owner, fileName, contentLength);
+            if (cached == null) {
+                fail(Strings.t("download_failed_blob"));
+                return;
+            }
+            done = true;
+            cleanup();
+            String name = cached.name != null && !cached.name.isEmpty()
+                    ? cached.name : fileName;
+            saveBytes(app, cached.bytes, name,
+                    cached.mime != null ? cached.mime : mimeType, onSuccess);
         }
 
         void poll() {
@@ -285,10 +718,7 @@ final class Downloads {
                     String state = jsString(result);
                     if (state == null || "MISSING".equals(state)
                             || "ERR".equals(state)) {
-                        // Halaman pindah/dihancurkan atau blob tidak
-                        // bisa diakses dari frame mana pun yang
-                        // same-origin: beri tahu cara pulihnya.
-                        fail(Strings.t("download_failed_blob"));
+                        cacheFallback();
                     } else if ("TOO_LARGE".equals(state)) {
                         fail(Strings.t("download_too_large"));
                     } else if (state.startsWith("READY:")) {
@@ -370,7 +800,7 @@ final class Downloads {
                             fetchChunk(offset, total,
                                     Math.max(BASE64_CHUNK_MIN, chunkSize / 2));
                         } else {
-                            fail(Strings.t("download_failed_blob"));
+                            cacheFallback();
                         }
                         return;
                     }

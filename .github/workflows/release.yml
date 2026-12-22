@@ -231,7 +231,7 @@ jobs:
             fi
           fi
           gh release upload "$tag" dist/* --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit "$tag" --latest --repo "$GITHUB_REPOSITORY"
+          gh release edit "$tag" --draft=false --latest --repo "$GITHUB_REPOSITORY"
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
             --json tagName,assets \
             --jq '{tag: .tagName, assets: [.assets[].name]}'

@@ -71,6 +71,18 @@ final class Supporter {
                 ? value : TIER_FREE;
     }
 
+    /**
+     * Serial kode yang terakhir di-redeem (hex 12 karakter), atau ""
+     * bila belum ada/tidak berbentuk serial. Ini BUKAN kode supporter
+     * penuh (kode tidak pernah disimpan), hanya penanda untuk status
+     * "sudah ter-redeem" di dialog.
+     */
+    static String serial(Context context) {
+        String value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_SERIAL, "");
+        return value != null && value.matches("[0-9a-f]{12}") ? value : "";
+    }
+
     /** Batas jumlah profil untuk tier ini. */
     static int limitForTier(int tier) {
         switch (tier) {

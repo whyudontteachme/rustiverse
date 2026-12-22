@@ -876,5 +876,142 @@ final class Strings {
                         + "profiles as you like.",
                 "Terima kasih! Unlimited aktif \u2014 profil akun "
                         + "sebanyak yang kamu mau.");
+        put("supporter_status_redeemed",
+                "Redeemed tier: %1$s",
+                "Tier ter-redeem: %1$s");
+        put("supporter_status_serial",
+                "Serial: %1$s",
+                "Serial: %1$s");
+        put("supporter_unlimited_thanks",
+                "You already have the highest tier \u2014 thank you for "
+                        + "supporting Rustiverse. There is no code left "
+                        + "to redeem on this device.",
+                "Kamu sudah di tier tertinggi \u2014 terima kasih sudah "
+                        + "mendukung Rustiverse. Tidak ada kode lagi yang "
+                        + "perlu di-redeem di perangkat ini.");
+        put("supporter_unlimited_donate_caption",
+                "Donations are still welcome to support this open-source "
+                        + "project, but you do not need another code. The "
+                        + "donation link opens in your system browser, "
+                        + "outside every Muse profile.",
+                "Donasi tetap diterima untuk mendukung proyek open source "
+                        + "ini, tapi kamu tidak perlu kode lagi. Link "
+                        + "donasi dibuka di browser sistem, di luar semua "
+                        + "profil Muse.");
+        put("supporter_upgrade_unlimited",
+                "Want more than 8 profiles? Redeem an Unlimited code "
+                        + "below \u2014 it replaces your Supporter tier "
+                        + "with unlimited profiles. Your existing "
+                        + "profiles and sessions are not affected.",
+                "Mau lebih dari 8 profil? Redeem kode Unlimited di "
+                        + "bawah \u2014 tier Supporter kamu diganti jadi "
+                        + "profil tanpa batas. Profil dan sesi yang sudah "
+                        + "ada tidak terpengaruh.");
+        put("supporter_code_same_tier",
+                "That code is for the tier you already have \u2014 "
+                        + "nothing changed.",
+                "Kode itu untuk tier yang sudah kamu punya \u2014 tidak "
+                        + "ada yang berubah.");
+
+        // --- Cek update: pemberitahuan kecil, tanpa auto-install ---
+        put("update_available_title",
+                "Update available: %1$s",
+                "Update tersedia: %1$s");
+        put("update_available_body",
+                "You are on %1$s. Download the new version from GitHub "
+                        + "when you are ready \u2014 nothing is downloaded "
+                        + "or installed automatically.",
+                "Kamu memakai %1$s. Unduh versi barunya dari GitHub "
+                        + "kapan pun kamu siap \u2014 tidak ada yang diunduh "
+                        + "atau dipasang otomatis.");
+        put("update_download_button",
+                "Download update \u2197",
+                "Unduh update \u2197");
+        put("update_dismiss_cd",
+                "Dismiss update notice",
+                "Tutup pemberitahuan update");
+
+        // --- Ekspor/impor profil + pengaturan ---
+        put("backup_export_button",
+                "Export profiles",
+                "Ekspor profil");
+        put("backup_import_button",
+                "Import profiles",
+                "Impor profil");
+        put("backup_caption",
+                "Save profile names, proxy routes, theme and language "
+                        + "to a JSON file, or restore them from one. "
+                        + "Login sessions, passwords and supporter codes "
+                        + "are never included \u2014 imported profiles "
+                        + "start logged out.",
+                "Simpan nama profil, rute proxy, tema dan bahasa ke "
+                        + "file JSON, atau pulihkan dari file seperti itu. "
+                        + "Sesi login, password dan kode supporter tidak "
+                        + "pernah ikut \u2014 profil hasil impor mulai "
+                        + "dalam keadaan belum login.");
+        put("backup_export_redacted_title",
+                "Proxy credentials removed",
+                "Kredensial proxy dibuang");
+        put("backup_export_redacted_message",
+                "%1$d profile(s) have a proxy URL with credentials "
+                        + "(user:password). Credentials are never "
+                        + "exported, so those proxy URLs will be saved "
+                        + "without them and may need attention on the "
+                        + "other device. Continue?",
+                "%1$d profil punya URL proxy ber-kredensial "
+                        + "(user:password). Kredensial tidak pernah "
+                        + "diekspor, jadi URL proxy itu akan disimpan "
+                        + "tanpanya dan mungkin perlu dicek di perangkat "
+                        + "tujuan. Lanjutkan?");
+        put("backup_export_continue",
+                "Export anyway",
+                "Tetap ekspor");
+        put("backup_export_done",
+                "Profiles exported.",
+                "Profil berhasil diekspor.");
+        put("backup_export_failed",
+                "Export failed. Please try again.",
+                "Ekspor gagal. Coba lagi ya.");
+        put("backup_import_failed",
+                "That file is not a valid Rustiverse backup, so "
+                        + "nothing was imported.",
+                "File itu bukan backup Rustiverse yang valid, jadi "
+                        + "tidak ada yang diimpor.");
+        put("backup_import_summary_title",
+                "Import finished",
+                "Impor selesai");
+        put("backup_import_added",
+                "%1$d profile(s) added (logged out \u2014 log in again "
+                        + "inside each profile).",
+                "%1$d profil ditambahkan (belum login \u2014 login lagi "
+                        + "di dalam tiap profil).");
+        put("backup_import_renamed",
+                "%1$d renamed to avoid clashing with existing names: %2$s",
+                "%1$d diganti nama supaya tidak bentrok dengan nama "
+                        + "yang ada: %2$s");
+        put("backup_import_skipped_limit",
+                "%1$d skipped: your current tier's profile limit is "
+                        + "full.",
+                "%1$d dilewati: batas profil tier kamu saat ini sudah "
+                        + "penuh.");
+        put("backup_import_skipped_invalid",
+                "%1$d skipped: invalid entries in the file.",
+                "%1$d dilewati: entri tidak valid di file.");
+        put("backup_import_proxy_redacted",
+                "%1$d proxy URL(s) had credentials removed before "
+                        + "saving.",
+                "%1$d URL proxy dibuang kredensialnya sebelum "
+                        + "disimpan.");
+        put("backup_import_proxy_dropped",
+                "%1$d invalid proxy URL(s) were dropped; those "
+                        + "profiles were imported without a proxy.",
+                "%1$d URL proxy tidak valid dibuang; profilnya tetap "
+                        + "diimpor tanpa proxy.");
+        put("backup_import_settings_applied",
+                "Theme/language from the file were applied.",
+                "Tema/bahasa dari file diterapkan.");
+        put("backup_import_nothing",
+                "No profiles were added.",
+                "Tidak ada profil yang ditambahkan.");
     }
 }

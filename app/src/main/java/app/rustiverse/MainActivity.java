@@ -25,6 +25,10 @@ import android.widget.Toast;
 import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewFeature;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -52,6 +56,12 @@ public class MainActivity extends Activity {
     private EditText searchInput;
     private TextView supporterBadge;
     private Button supporterLink;
+    private LinearLayout updateBannerContainer;
+    // JSON ekspor yang menunggu tujuan file dari SAF (CreateDocument).
+    private String pendingExportJson;
+
+    private static final int REQUEST_EXPORT = 4101;
+    private static final int REQUEST_IMPORT = 4102;
     private final android.os.Handler preloadHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
 
@@ -86,6 +96,18 @@ public class MainActivity extends Activity {
         TextView intro = text(Strings.t(this, "intro_main"), 16, theme.text, false);
         intro.setLineSpacing(0, 1.25f);
         body.addView(intro);
+
+        // Wadah pemberitahuan update (kosong sampai cek update menemukan
+        // versi lebih baru; lihat UpdateCheck — cache 24 jam, gagal diam,
+        // tanpa auto-install).
+        updateBannerContainer = new LinearLayout(this);
+        updateBannerContainer.setOrientation(LinearLayout.VERTICAL);
+        body.addView(updateBannerContainer);
+
+        if (savedInstanceState != null) {
+            pendingExportJson =
+                    savedInstanceState.getString("pending_export_json");
+        }
 
         body.addView(noteBox(
                 Strings.t(this, "login_security_label"),
@@ -217,6 +239,45 @@ public class MainActivity extends Activity {
         supporterRow.addView(supporterLink);
         updateSupporterRow();
 
+        // Ekspor/impor profil+pengaturan (JSON via SAF; tanpa sesi,
+        // password, atau kode supporter — lihat Backup).
+        LinearLayout backupRow = new LinearLayout(this);
+        backupRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams backupRowParams = matchWrap();
+        backupRowParams.topMargin = Theme.dp(this, 12);
+        body.addView(backupRow, backupRowParams);
+
+        Button exportButton = new Button(this);
+        exportButton.setText(Strings.t(this, "backup_export_button"));
+        exportButton.setTextSize(15);
+        exportButton.setTextColor(theme.accentSoft);
+        exportButton.setTypeface(Typeface.DEFAULT_BOLD);
+        exportButton.setAllCaps(false);
+        exportButton.setBackground(theme.surface(16, this));
+        backupRow.addView(exportButton, new LinearLayout.LayoutParams(
+                0, Theme.dp(this, 52), 1f));
+        exportButton.setOnClickListener(v -> startExport());
+
+        Button importButton = new Button(this);
+        importButton.setText(Strings.t(this, "backup_import_button"));
+        importButton.setTextSize(15);
+        importButton.setTextColor(theme.accentSoft);
+        importButton.setTypeface(Typeface.DEFAULT_BOLD);
+        importButton.setAllCaps(false);
+        importButton.setBackground(theme.surface(16, this));
+        LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(
+                0, Theme.dp(this, 52), 1f);
+        importParams.leftMargin = Theme.dp(this, 10);
+        backupRow.addView(importButton, importParams);
+        importButton.setOnClickListener(v -> startImport());
+
+        TextView backupCaption = text(
+                Strings.t(this, "backup_caption"), 13, theme.muted, false);
+        backupCaption.setGravity(Gravity.CENTER);
+        backupCaption.setLineSpacing(0, 1.25f);
+        backupCaption.setPadding(0, Theme.dp(this, 8), 0, 0);
+        body.addView(backupCaption);
+
         TextView footer = text(
                 Strings.t(this, RustCore.isNativeLoaded()
                         ? "footer_rust_active" : "footer_rust_fallback"),
@@ -227,6 +288,17 @@ public class MainActivity extends Activity {
 
         setContentView(scroll);
         refreshList();
+        UpdateCheck.check(this, this::showUpdateBanner);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        // Tujuan file SAF bisa membuka di atas activity yang lalu
+        // dibuat ulang (rotasi/proses); JSON ekspornya jangan hilang.
+        if (pendingExportJson != null) {
+            outState.putString("pending_export_json", pendingExportJson);
+        }
     }
 
     @Override
@@ -931,6 +1003,269 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Pemberitahuan update kecil mengikuti tema: judul + penjelasan
+     * versi terpasang, tombol unduh (membuka asset APK/halaman rilis
+     * di browser sistem — tidak ada auto-install), dan tombol tutup
+     * yang mengingat tag ini supaya tidak ditawarkan lagi.
+     */
+    private void showUpdateBanner(String tag, String downloadUrl,
+                                  String installedVersion) {
+        if (updateBannerContainer == null
+                || updateBannerContainer.getChildCount() > 0) {
+            return;
+        }
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setPadding(Theme.dp(this, 16), Theme.dp(this, 14),
+                Theme.dp(this, 16), Theme.dp(this, 14));
+        GradientDrawable bg = theme.filled(theme.warnBg, 16, this);
+        bg.setStroke(Math.max(1, Theme.dp(this, 1)), theme.warnBorder);
+        banner.setBackground(bg);
+        LinearLayout.LayoutParams bannerParams = matchWrap();
+        bannerParams.topMargin = Theme.dp(this, 16);
+        updateBannerContainer.addView(banner, bannerParams);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(
+                Strings.f(this, "update_available_title", tag),
+                15, theme.warnText, true);
+        titleRow.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button dismiss = new Button(this);
+        dismiss.setText("\u2715");
+        dismiss.setTextSize(15);
+        dismiss.setTextColor(theme.warnText);
+        dismiss.setAllCaps(false);
+        dismiss.setBackgroundColor(Color.TRANSPARENT);
+        dismiss.setMinimumHeight(Theme.dp(this, 48));
+        dismiss.setMinWidth(Theme.dp(this, 48));
+        dismiss.setMinimumWidth(Theme.dp(this, 48));
+        dismiss.setPadding(0, 0, 0, 0);
+        dismiss.setContentDescription(
+                Strings.t(this, "update_dismiss_cd"));
+        dismiss.setOnClickListener(v -> {
+            UpdateCheck.dismiss(this, tag);
+            updateBannerContainer.removeAllViews();
+        });
+        titleRow.addView(dismiss);
+        banner.addView(titleRow);
+
+        TextView body = text(
+                Strings.f(this, "update_available_body", installedVersion),
+                14, theme.warnText, false);
+        body.setLineSpacing(0, 1.25f);
+        banner.addView(body);
+
+        Button download = primaryButton(
+                Strings.t(this, "update_download_button"));
+        LinearLayout.LayoutParams downloadParams = matchWrap();
+        downloadParams.height = Theme.dp(this, 52);
+        downloadParams.topMargin = Theme.dp(this, 12);
+        banner.addView(download, downloadParams);
+        download.setOnClickListener(v -> openExternalUrl(downloadUrl));
+    }
+
+    // ------------------------------------------------------------------
+    // Ekspor/impor profil + pengaturan (SAF, tanpa izin storage)
+    // ------------------------------------------------------------------
+
+    /**
+     * Bangun JSON ekspor dulu; bila ada kredensial proxy yang dibuang,
+     * beri tahu dan minta konfirmasi sebelum pemilih file dibuka.
+     */
+    private void startExport() {
+        Backup.ExportResult result = Backup.buildExport(this);
+        pendingExportJson = result.json;
+        if (result.proxyRedacted > 0) {
+            theme.styleDialog(new AlertDialog.Builder(this)
+                    .setTitle(Strings.t(this,
+                            "backup_export_redacted_title"))
+                    .setMessage(Strings.f(this,
+                            "backup_export_redacted_message",
+                            result.proxyRedacted))
+                    .setPositiveButton(Strings.t(this,
+                            "backup_export_continue"),
+                            (d, w) -> launchExportPicker())
+                    .setNegativeButton(Strings.t(this, "cancel"),
+                            (d, w) -> pendingExportJson = null)
+                    .show(), this);
+            return;
+        }
+        launchExportPicker();
+    }
+
+    private void launchExportPicker() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "rustiverse-backup.json");
+        try {
+            startActivityForResult(intent, REQUEST_EXPORT);
+        } catch (Exception e) {
+            pendingExportJson = null;
+            Toast.makeText(this, Strings.t(this, "backup_export_failed"),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startImport() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // Sebagian pengelola file memberi label octet-stream ke .json;
+        // validasi ketat Backup.parseImport yang jadi penjaga isinya.
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/json", "text/plain",
+                "application/octet-stream"});
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT);
+        } catch (Exception e) {
+            Toast.makeText(this, Strings.t(this, "backup_import_failed"),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode,
+                                    Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        Uri uri = data == null ? null : data.getData();
+        if (requestCode == REQUEST_EXPORT) {
+            String json = pendingExportJson;
+            pendingExportJson = null;
+            if (resultCode != RESULT_OK || uri == null) return;
+            if (json == null) {
+                Toast.makeText(this,
+                        Strings.t(this, "backup_export_failed"),
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            writeExport(uri, json);
+        } else if (requestCode == REQUEST_IMPORT) {
+            if (resultCode != RESULT_OK || uri == null) return;
+            readImport(uri);
+        }
+    }
+
+    private void writeExport(Uri uri, String json) {
+        new Thread(() -> {
+            boolean ok = false;
+            try (OutputStream out =
+                         getContentResolver().openOutputStream(uri, "wt")) {
+                if (out != null) {
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                    ok = true;
+                }
+            } catch (Exception ignored) {
+            }
+            boolean success = ok;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, Strings.t(this, success
+                                ? "backup_export_done"
+                                : "backup_export_failed"),
+                        Toast.LENGTH_LONG).show();
+            });
+        }, "rustiverse-export").start();
+    }
+
+    /**
+     * Baca (dibatasi ukuran) + parse + terapkan di thread latar;
+     * ringkasan hasil ditampilkan di UI thread. Tema/bahasa dari file
+     * yang valid diterapkan Backup.applyImport; activity dibuat ulang
+     * setelah dialog ringkasan ditutup supaya keduanya langsung
+     * kelihatan.
+     */
+    private void readImport(Uri uri) {
+        new Thread(() -> {
+            Backup.Summary summary = null;
+            try {
+                String json;
+                try (InputStream in =
+                             getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IllegalStateException("no stream");
+                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                    byte[] chunk = new byte[8192];
+                    int read;
+                    while ((read = in.read(chunk)) != -1) {
+                        buffer.write(chunk, 0, read);
+                        if (buffer.size() > Backup.MAX_FILE_BYTES) {
+                            throw new IllegalArgumentException("too large");
+                        }
+                    }
+                    json = buffer.toString(StandardCharsets.UTF_8.name());
+                }
+                summary = Backup.applyImport(this, Backup.parseImport(json));
+            } catch (Exception ignored) {
+                summary = null; // file tidak valid/gagal dibaca
+            }
+            Backup.Summary result = summary;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (result == null) {
+                    Toast.makeText(this,
+                            Strings.t(this, "backup_import_failed"),
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                refreshList();
+                showImportSummary(result);
+            });
+        }, "rustiverse-import").start();
+    }
+
+    private void showImportSummary(Backup.Summary summary) {
+        List<String> lines = new ArrayList<>();
+        if (summary.added > 0) {
+            lines.add(Strings.f(this, "backup_import_added", summary.added));
+        } else {
+            lines.add(Strings.t(this, "backup_import_nothing"));
+        }
+        if (summary.renamed > 0) {
+            lines.add(Strings.f(this, "backup_import_renamed",
+                    summary.renamed,
+                    String.join(", ", summary.renamedNames)));
+        }
+        if (summary.skippedLimit > 0) {
+            lines.add(Strings.f(this, "backup_import_skipped_limit",
+                    summary.skippedLimit));
+        }
+        if (summary.skippedInvalid > 0) {
+            lines.add(Strings.f(this, "backup_import_skipped_invalid",
+                    summary.skippedInvalid));
+        }
+        if (summary.proxyRedacted > 0) {
+            lines.add(Strings.f(this, "backup_import_proxy_redacted",
+                    summary.proxyRedacted));
+        }
+        if (summary.proxyDropped > 0) {
+            lines.add(Strings.f(this, "backup_import_proxy_dropped",
+                    summary.proxyDropped));
+        }
+        if (summary.settingsApplied) {
+            lines.add(Strings.t(this, "backup_import_settings_applied"));
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(Strings.t(this, "backup_import_summary_title"))
+                .setMessage(String.join("\n\n", lines))
+                .setPositiveButton(Strings.t(this, "close"), null)
+                .create();
+        // Tema/bahasa mungkin berubah dari file impor; terapkan
+        // tampilan barunya begitu ringkasan ditutup (tombol/Back).
+        dialog.setOnDismissListener(d -> {
+            if (!isFinishing() && !isDestroyed()
+                    && (!Strings.lang(this).equals(lang)
+                            || !Theme.savedId(this).equals(themeId))) {
+                recreate();
+            }
+        });
+        dialog.show();
+        theme.styleDialog(dialog, this);
+    }
+
 
     /**
      * Dialog supporter: penjelasan tier (Free 3 / Supporter 8 /
@@ -967,6 +1302,37 @@ public class MainActivity extends Activity {
                 supporterTierName(currentTier)), 14, theme.text, true);
         current.setPadding(0, Theme.dp(this, 10), 0, Theme.dp(this, 2));
         form.addView(current);
+
+        // Status ter-redeem untuk tier berbayar: tier + serial kode
+        // (bukan kode penuh — kode memang tidak pernah disimpan).
+        if (currentTier > Supporter.TIER_FREE) {
+            LinearLayout status = new LinearLayout(this);
+            status.setOrientation(LinearLayout.VERTICAL);
+            status.setPadding(Theme.dp(this, 14), Theme.dp(this, 10),
+                    Theme.dp(this, 14), Theme.dp(this, 10));
+            status.setBackground(theme.card(true, 12, this));
+            LinearLayout.LayoutParams statusParams = matchWrap();
+            statusParams.topMargin = Theme.dp(this, 8);
+            form.addView(status, statusParams);
+            status.addView(text(Strings.f(this,
+                            "supporter_status_redeemed",
+                            supporterTierName(currentTier)),
+                    14, theme.text, true));
+            String serial = Supporter.serial(this);
+            if (!serial.isEmpty()) {
+                status.addView(text(Strings.f(this,
+                                "supporter_status_serial", serial),
+                        13, theme.muted, false));
+            }
+            if (currentTier == Supporter.TIER_UNLIMITED) {
+                TextView thanks = text(Strings.t(this,
+                                "supporter_unlimited_thanks"),
+                        13, theme.muted, false);
+                thanks.setLineSpacing(0, 1.3f);
+                thanks.setPadding(0, Theme.dp(this, 6), 0, 0);
+                status.addView(thanks);
+            }
+        }
 
         int[] tiers = {Supporter.TIER_FREE, Supporter.TIER_SUPPORTER,
                 Supporter.TIER_UNLIMITED};
@@ -1024,50 +1390,72 @@ public class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         form.addView(donateRow);
 
+        boolean unlimited = currentTier == Supporter.TIER_UNLIMITED;
         TextView donateCaption = text(
-                Strings.t(this, "supporter_donate_caption"),
+                Strings.t(this, unlimited
+                        ? "supporter_unlimited_donate_caption"
+                        : "supporter_donate_caption"),
                 13, theme.muted, false);
         donateCaption.setLineSpacing(0, 1.3f);
         donateCaption.setPadding(0, Theme.dp(this, 8), 0, 0);
         form.addView(donateCaption);
 
-        Button telegram = dialogButton(
-                Strings.t(this, "supporter_telegram_button"));
-        telegram.setOnClickListener(v -> openExternalUrl(Supporter.TELEGRAM_URL));
-        LinearLayout.LayoutParams telegramParams = matchWrap();
-        telegramParams.topMargin = Theme.dp(this, 8);
-        form.addView(telegram, telegramParams);
+        // Klaim kode lewat Telegram + form kode hanya untuk yang masih
+        // bisa naik tier. Unlimited = tier tertinggi: keduanya
+        // disembunyikan, status ter-redeem di atas yang ditampilkan.
+        EditText codeInput = null;
+        TextView error = null;
+        Button redeem = null;
+        if (!unlimited) {
+            Button telegram = dialogButton(
+                    Strings.t(this, "supporter_telegram_button"));
+            telegram.setOnClickListener(
+                    v -> openExternalUrl(Supporter.TELEGRAM_URL));
+            LinearLayout.LayoutParams telegramParams = matchWrap();
+            telegramParams.topMargin = Theme.dp(this, 8);
+            form.addView(telegram, telegramParams);
 
-        TextView telegramCaption = text(
-                Strings.t(this, "supporter_telegram_caption"),
-                13, theme.muted, false);
-        telegramCaption.setLineSpacing(0, 1.3f);
-        telegramCaption.setPadding(0, Theme.dp(this, 8), 0, 0);
-        form.addView(telegramCaption);
+            TextView telegramCaption = text(
+                    Strings.t(this, "supporter_telegram_caption"),
+                    13, theme.muted, false);
+            telegramCaption.setLineSpacing(0, 1.3f);
+            telegramCaption.setPadding(0, Theme.dp(this, 8), 0, 0);
+            form.addView(telegramCaption);
 
-        form.addView(fieldLabel(Strings.t(this, "supporter_code_label")));
-        EditText codeInput = dialogInput("",
-                Strings.t(this, "supporter_code_hint"));
-        codeInput.setSingleLine(false);
-        codeInput.setMinLines(2);
-        codeInput.setGravity(Gravity.TOP | Gravity.START);
-        codeInput.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        codeInput.setTypeface(Typeface.MONOSPACE);
-        form.addView(codeInput);
+            if (currentTier == Supporter.TIER_SUPPORTER) {
+                TextView upgrade = text(Strings.t(this,
+                                "supporter_upgrade_unlimited"),
+                        13, theme.muted, false);
+                upgrade.setLineSpacing(0, 1.3f);
+                upgrade.setPadding(0, Theme.dp(this, 12), 0, 0);
+                form.addView(upgrade);
+            }
 
-        TextView error = text("", 13, theme.low, false);
-        error.setLineSpacing(0, 1.3f);
-        error.setPadding(0, Theme.dp(this, 8), 0, 0);
-        error.setVisibility(View.GONE);
-        form.addView(error);
+            form.addView(fieldLabel(Strings.t(this, "supporter_code_label")));
+            codeInput = dialogInput("",
+                    Strings.t(this, "supporter_code_hint"));
+            codeInput.setSingleLine(false);
+            codeInput.setMinLines(2);
+            codeInput.setGravity(Gravity.TOP | Gravity.START);
+            codeInput.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            codeInput.setTypeface(Typeface.MONOSPACE);
+            form.addView(codeInput);
 
-        Button redeem = primaryButton(Strings.t(this, "supporter_redeem_button"));
-        LinearLayout.LayoutParams redeemParams = matchWrap();
-        redeemParams.height = Theme.dp(this, 52);
-        redeemParams.topMargin = Theme.dp(this, 12);
-        form.addView(redeem, redeemParams);
+            error = text("", 13, theme.low, false);
+            error.setLineSpacing(0, 1.3f);
+            error.setPadding(0, Theme.dp(this, 8), 0, 0);
+            error.setVisibility(View.GONE);
+            form.addView(error);
+
+            redeem = primaryButton(
+                    Strings.t(this, "supporter_redeem_button"));
+            LinearLayout.LayoutParams redeemParams = matchWrap();
+            redeemParams.height = Theme.dp(this, 52);
+            redeemParams.topMargin = Theme.dp(this, 12);
+            form.addView(redeem, redeemParams);
+        }
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(Strings.t(this, "supporter_title"))
@@ -1077,34 +1465,49 @@ public class MainActivity extends Activity {
         dialog.show();
         theme.styleDialog(dialog, this);
 
-        redeem.setOnClickListener(v -> {
-            String code = codeInput.getText().toString().trim();
-            if (code.isEmpty()) {
-                error.setText(Strings.t(this, "supporter_code_empty"));
-                error.setVisibility(View.VISIBLE);
-                return;
-            }
-            int tier = Supporter.redeem(this, code);
-            if (tier == 0) {
-                error.setText(Strings.t(this, "supporter_code_invalid"));
-                error.setVisibility(View.VISIBLE);
-                return;
-            }
-            dialog.dismiss();
-            refreshList();
-            Toast.makeText(this, Strings.t(this,
-                            tier == Supporter.TIER_UNLIMITED
-                                    ? "supporter_redeemed_unlimited"
-                                    : "supporter_redeemed_supporter"),
-                    Toast.LENGTH_LONG).show();
-            // Lanjut tambah profil bila memang datang dari mentok batas
-            // dan sekarang sudah ada ruang (grandfather di atas batas
-            // baru tetap tidak bisa menambah sampai di bawah batas).
-            if (fromLimit && Supporter.canAddProfile(
-                    this, Profiles.load(this).size())) {
-                showAddDialog();
-            }
-        });
+        if (redeem != null) {
+            EditText codeField = codeInput;
+            TextView errorView = error;
+            redeem.setOnClickListener(v -> {
+                String code = codeField.getText().toString().trim();
+                if (code.isEmpty()) {
+                    errorView.setText(
+                            Strings.t(this, "supporter_code_empty"));
+                    errorView.setVisibility(View.VISIBLE);
+                    return;
+                }
+                int tier = Supporter.redeem(this, code);
+                if (tier == 0) {
+                    errorView.setText(
+                            Strings.t(this, "supporter_code_invalid"));
+                    errorView.setVisibility(View.VISIBLE);
+                    return;
+                }
+                if (tier == currentTier) {
+                    // Kode valid tapi tier-nya tidak lebih tinggi
+                    // (mis. kode Supporter saat sudah Supporter).
+                    errorView.setText(
+                            Strings.t(this, "supporter_code_same_tier"));
+                    errorView.setVisibility(View.VISIBLE);
+                    return;
+                }
+                dialog.dismiss();
+                refreshList();
+                Toast.makeText(this, Strings.t(this,
+                                tier == Supporter.TIER_UNLIMITED
+                                        ? "supporter_redeemed_unlimited"
+                                        : "supporter_redeemed_supporter"),
+                        Toast.LENGTH_LONG).show();
+                // Lanjut tambah profil bila memang datang dari mentok
+                // batas dan sekarang sudah ada ruang (grandfather di
+                // atas batas baru tetap tidak bisa menambah sampai di
+                // bawah batas).
+                if (fromLimit && Supporter.canAddProfile(
+                        this, Profiles.load(this).size())) {
+                    showAddDialog();
+                }
+            });
+        }
     }
 
     private void showAddDialog() {

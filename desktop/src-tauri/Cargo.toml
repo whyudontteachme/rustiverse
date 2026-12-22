@@ -1,6 +1,6 @@
 [package]
 name = "rustiverse-desktop"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Rustiverse desktop: one window, a sidebar of Muse account profiles with separate sessions on the official muse.ai, Rust core + Tauri v2 shell."
 license = "MIT"

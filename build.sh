@@ -60,8 +60,8 @@ ANNOTATION_JAR="$PROJECT_DIR/libs/annotation-1.8.1.jar"
   --manifest "$PROJECT_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 17 \
-  --version-name 1.0 \
+  --version-code 18 \
+  --version-name 1.0.1 \
   --java "$BUILD_DIR/gen" \
   "$BUILD_DIR/compiled-res/res.zip"
 

@@ -10,12 +10,21 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0 (versionCode 15), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.1 (versionCode 18), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.1, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.1
+
+- **Skill search covers the full catalog.** Searching from the
+  Rustiverse Picks tab now also searches the full catalog on Android,
+  desktop, and the website: Picks results come first, full-catalog
+  results follow with their source labeled, and the not-reviewed
+  warning still shows. The catalog also grew to 4,333 skills with
+  Muse Video prompt/skill entries.
 
 ## Features in v1.0
 

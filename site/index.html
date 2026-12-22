@@ -935,6 +935,12 @@
       cancel: { en: "Cancel", id: "Batal" },
       continueBtn: { en: "Continue", id: "Lanjut" },
       verified: { en: "Reviewed by Rustiverse", id: "Ditinjau Rustiverse" },
+      searchFullNotice: { en: "Searching the full catalog too: Rustiverse Picks come first, then Full catalog results (mostly not reviewed).",
+        id: "Pencarian juga mencakup katalog penuh: Pilihan Rustiverse tampil duluan, lalu hasil Semua katalog (kebanyakan belum ditinjau)." },
+      searchSourcePicks: { en: "Rustiverse Picks", id: "Pilihan Rustiverse" },
+      searchSourceFull: { en: "Full catalog", id: "Semua katalog" },
+      noSkillMatchSearch: { en: "No skills match in Rustiverse Picks or the full catalog. Try different keywords or clear the filters.",
+        id: "Tidak ada skill yang cocok di Pilihan Rustiverse maupun katalog penuh. Coba kata kunci lain atau longgarkan filternya." },
       skillTabPicks: { en: "Rustiverse Picks", id: "Pilihan Rustiverse" },
       skillTabFull: { en: "Full catalog", id: "Semua katalog" },
       fullWarning: { en: "This is the full community catalog ({n} skills). Most have not been reviewed by Rustiverse. A skill is instructions your Muse will follow with access to your terminal, browser, and files. Read the source before installing, check the risk labels and license, and install only what you understand. Rustiverse never installs anything silently — the install command asks your Muse to review the skill first, and the decision is yours.",
@@ -1133,8 +1139,12 @@
       tabPicks.classList.toggle("primary", !full); tabFull.classList.toggle("primary", full);
       tabPicks.setAttribute("aria-selected", String(!full));
       tabFull.setAttribute("aria-selected", String(full));
-      warning.hidden = !full;
-      if (full) warning.textContent = I.t("fullWarning", { n: skills.length.toLocaleString(I.lang()==="id"?"id-ID":"en-US") });
+      var searchingPicks = !full && search.value.trim() !== "";
+      warning.hidden = !(full || searchingPicks);
+      if (full || searchingPicks) {
+        var warn = I.t("fullWarning", { n: skills.length.toLocaleString(I.lang()==="id"?"id-ID":"en-US") });
+        warning.textContent = searchingPicks ? I.t("searchFullNotice") + " " + warn : warn;
+      }
       var prev = hideRisk.value;
       hideRisk.replaceChildren();
       var none = document.createElement("option"); none.value=""; none.textContent=I.t("hideRiskNone");
@@ -1229,18 +1239,22 @@
         license + " and source " + skill.source_url + ", " +
         "then verify the skill is registered and report the result.";
     }
+    function searchingFromPicks(){ return skillTab === "picks" && search.value.trim() !== ""; }
     function filtered() {
       var q = search.value.trim().toLowerCase();
       var cat = category.value;
-      return skills.filter(function (s) {
-        if (skillTab === "picks" && !s.curated) return false;
+      var searchingPicks = searchingFromPicks();
+      var result = skills.filter(function (s) {
+        if (skillTab === "picks" && !searchingPicks && !s.curated) return false;
         if (clearLicense.checked && !s.license_clear) return false;
         if (hideRisk.value && (s.risk_labels || []).indexOf(hideRisk.value) !== -1) return false;
         var clean = s.category_clean || s.category;
         if (cat && clean !== cat) return false;
         if (!q) return true;
-        return (s.name + " " + s.description + " " + clean + " " + (s.source_owner||"")).toLowerCase().indexOf(q) !== -1;
+        return (s.name + " " + s.description + " " + clean + " " + s.id + " " + (s.source_owner||"")).toLowerCase().indexOf(q) !== -1;
       });
+      if (searchingPicks) result.sort(function(a,b){ return Number(b.curated) - Number(a.curated); });
+      return result;
     }
     function render() {
       syncTabs();
@@ -1264,6 +1278,12 @@
           : level==="conditional" ? I.t("conditionalBadge")
           : level==="candidate" ? I.t("candidateBadge") : I.t("community");
         meta.appendChild(tag);
+        if (searchingFromPicks()) {
+          var srcTag = document.createElement("span");
+          srcTag.className = "tag";
+          srcTag.textContent = I.t(skill.curated ? "searchSourcePicks" : "searchSourceFull");
+          meta.appendChild(srcTag);
+        }
         (skill.risk_labels || []).forEach(function(l){
           var r=document.createElement("span"); r.className="tag risk"; r.textContent=riskLabel(l); meta.appendChild(r);
         });
@@ -1316,7 +1336,9 @@
         card.append(title, desc, meta, row);
         grid.appendChild(card);
       });
-      status.textContent = category.value
+      status.textContent = list.length === 0 && searchingFromPicks()
+        ? I.t("noSkillMatchSearch")
+        : category.value
         ? I.t("skillStatusCat", { n: list.length, cat: category.value, shown: Math.min(shown, list.length) })
         : I.t("skillStatus", { n: list.length, shown: Math.min(shown, list.length) });
       more.hidden = list.length <= shown;

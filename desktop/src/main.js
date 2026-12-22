@@ -150,6 +150,10 @@ const STRINGS = {
     community: "Community",
     verifiedTitle: "Reviewed by Rustiverse (not a guarantee of safety)",
     communityTitle: "Not reviewed by Rustiverse",
+    searchFullNotice: "Searching the full catalog too: Rustiverse Picks come first, then Full catalog results (mostly not reviewed).",
+    searchSourcePicks: "Rustiverse Picks",
+    searchSourceFull: "Full catalog",
+    noSkillMatchSearch: "No skills match in Rustiverse Picks or the full catalog. Try different keywords or clear the filters.",
     skillTabPicks: "Rustiverse Picks",
     skillTabFull: "Full catalog",
     fullCatalogWarning: "This is the full community catalog ({count} skills). Most have not been reviewed by Rustiverse. A skill is instructions your Muse will follow with access to your terminal, browser, and files. Read the source before installing, check the risk labels and license, and install only what you understand. Rustiverse never installs anything silently — the install command asks your Muse to review the skill first, and the decision is yours.",
@@ -430,6 +434,10 @@ custom skill with license and source attribution.`,
     community: "Komunitas",
     verifiedTitle: "Sudah ditinjau Rustiverse (bukan jaminan aman mutlak)",
     communityTitle: "Belum ditinjau Rustiverse",
+    searchFullNotice: "Pencarian juga mencakup katalog penuh: Pilihan Rustiverse tampil duluan, lalu hasil Semua katalog (kebanyakan belum ditinjau).",
+    searchSourcePicks: "Pilihan Rustiverse",
+    searchSourceFull: "Semua katalog",
+    noSkillMatchSearch: "Tidak ada skill yang cocok di Pilihan Rustiverse maupun katalog penuh. Coba kata kunci lain atau longgarkan filternya.",
     skillTabPicks: "Pilihan Rustiverse",
     skillTabFull: "Semua katalog",
     fullCatalogWarning: "Ini katalog komunitas penuh ({count} skill). Sebagian besar belum ditinjau Rustiverse. Skill adalah instruksi yang akan diikuti Muse kamu dengan akses ke terminal, browser, dan file kamu. Baca sumbernya sebelum install, periksa label risiko dan lisensinya, dan install hanya yang kamu pahami. Rustiverse tidak memasang apa pun diam-diam — perintah install-nya meminta Muse kamu meninjau skill itu dulu, dan keputusannya di kamu.",
@@ -2044,11 +2052,16 @@ function syncSkillTabs() {
   skillTabFullEl.classList.toggle("primary", full);
   skillTabPicksEl.setAttribute("aria-selected", String(!full));
   skillTabFullEl.setAttribute("aria-selected", String(full));
-  skillFullWarningEl.hidden = !full;
-  if (full) {
-    skillFullWarningEl.textContent = t("fullCatalogWarning", {
-      count: catalog ? catalog.skills.length.toLocaleString(lang === "id" ? "id-ID" : "en-US") : "4,326",
+  // Pencarian dari tab Pilihan ikut mencakup katalog penuh, jadi
+  // peringatan katalog penuh tetap tampil selama pencarian itu.
+  const searchingPicks = !full && skillSearchEl.value.trim() !== "";
+  skillFullWarningEl.hidden = !(full || searchingPicks);
+  if (full || searchingPicks) {
+    const warning = t("fullCatalogWarning", {
+      count: catalog ? catalog.skills.length.toLocaleString(lang === "id" ? "id-ID" : "en-US") : "4,333",
     });
+    skillFullWarningEl.textContent = searchingPicks
+      ? t("searchFullNotice") + " " + warning : warning;
   }
   // Opsi sembunyikan risiko dibangun ulang supaya label ikut bahasa.
   const previous = skillHideRiskEl.value;
@@ -2065,8 +2078,9 @@ function filteredSkills() {
   const query = skillSearchEl.value.trim().toLowerCase();
   const category = skillCategoryEl.value;
   const hideRisk = skillHideRiskEl.value;
-  return catalog.skills.filter((skill) => {
-    if (skillTab === "picks" && !skill.curated) return false;
+  const searchingPicks = skillTab === "picks" && query !== "";
+  const result = catalog.skills.filter((skill) => {
+    if (skillTab === "picks" && !searchingPicks && !skill.curated) return false;
     if (skillClearLicenseEl.checked && !skill.license_clear) return false;
     if (hideRisk && skill.risk_labels.includes(hideRisk)) return false;
     if (category === "__other__" ? skill.category !== null
@@ -2077,6 +2091,14 @@ function filteredSkills() {
       .toLowerCase()
       .includes(query);
   });
+  // Pilihan duluan, hasil katalog penuh di bawahnya (stabil).
+  if (searchingPicks) {
+    result.sort((a, b) => Number(b.curated) - Number(a.curated));
+  }
+  return result;
+}
+function searchingFromPicks() {
+  return skillTab === "picks" && skillSearchEl.value.trim() !== "";
 }
 
 function catalogStatusText() {
@@ -2107,7 +2129,8 @@ function renderCatalog() {
   skillEmptyEl.hidden = filtered.length !== 0;
   if (filtered.length === 0) {
     skillEmptyEl.textContent = t(
-      catalog.skills.length ? "noSkillMatch" : "catalogEmpty"
+      !catalog.skills.length ? "catalogEmpty"
+        : searchingFromPicks() ? "noSkillMatchSearch" : "noSkillMatch"
     );
   }
   skillCountEl.textContent = filtered.length
@@ -2141,6 +2164,10 @@ function skillCard(skill) {
   badges.className = "skill-badges";
   const [reviewedText, reviewedClass, reviewedTitle] = reviewedBadge(skill);
   badges.append(badge(reviewedText, reviewedClass, reviewedTitle));
+  if (searchingFromPicks()) {
+    badges.append(badge(
+      t(skill.curated ? "searchSourcePicks" : "searchSourceFull"), "category"));
+  }
   for (const label of skill.risk_labels) {
     badges.append(badge(riskLabel(label), "risk"));
   }

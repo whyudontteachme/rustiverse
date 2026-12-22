@@ -151,6 +151,10 @@ public class SkillsActivity extends Activity {
     private Button clearLicenseButton;
     private Button hideRiskButton;
     private boolean fullCatalogTab = false; // default Pilihan Rustiverse
+    // Pencarian dari tab Pilihan ikut mencakup katalog penuh (Pilihan
+    // duluan, kartu berlabel sumber) supaya skill Komunitas tidak
+    // terlihat "tidak ada" hanya karena tab awal menyaringnya keluar.
+    private boolean searchingFromPicks = false;
     private boolean clearLicenseOnly = false;
     private String hideRisk = null;
     private Button refreshButton;
@@ -409,11 +413,17 @@ public class SkillsActivity extends Activity {
         tabFullButton.setBackground(fullCatalogTab
                 ? theme.filled(theme.accent, 14, this) : theme.surface(14, this));
         tabFullButton.setTextColor(fullCatalogTab ? theme.accentInk : theme.accentSoft);
-        fullWarning.setVisibility(fullCatalogTab ? View.VISIBLE : View.GONE);
-        if (fullCatalogTab) {
-            int count = catalog == null ? 4326 : catalog.skills.size();
-            fullWarning.setText(Strings.f(this, "full_catalog_warning",
-                    formatCount(count)));
+        // Peringatan katalog penuh tetap tampil selama pencarian dari
+        // Pilihan ikut menampilkan hasil katalog penuh.
+        boolean showWarning = fullCatalogTab || searchingFromPicks;
+        fullWarning.setVisibility(showWarning ? View.VISIBLE : View.GONE);
+        if (showWarning) {
+            int count = catalog == null ? 4333 : catalog.skills.size();
+            String warning = Strings.f(this, "full_catalog_warning",
+                    formatCount(count));
+            fullWarning.setText(searchingFromPicks && !fullCatalogTab
+                    ? Strings.t(this, "search_full_notice") + "\n\n" + warning
+                    : warning);
         }
     }
 
@@ -883,8 +893,9 @@ public class SkillsActivity extends Activity {
             String query = searchInput == null ? ""
                     : searchInput.getText().toString().trim().toLowerCase(Locale.ROOT);
             String[] tokens = query.isEmpty() ? new String[0] : query.split("\\s+");
+            searchingFromPicks = !fullCatalogTab && tokens.length > 0;
             for (Skill s : catalog.skills) {
-                if (!fullCatalogTab && !s.curated) continue;
+                if (!fullCatalogTab && !searchingFromPicks && !s.curated) continue;
                 if (clearLicenseOnly && !s.licenseClear) continue;
                 if (hideRisk != null && s.riskLabels.contains(hideRisk)) continue;
                 if (selectedCategory != null && !selectedCategory.equals(s.category)) {
@@ -905,6 +916,13 @@ public class SkillsActivity extends Activity {
                 }
                 filtered.add(s);
             }
+            if (searchingFromPicks) {
+                // Pilihan duluan, hasil katalog penuh di bawahnya;
+                // urutan asli katalog dipertahankan di dalam tiap kelompok.
+                filtered.sort((a, b) -> Boolean.compare(b.curated, a.curated));
+            }
+        } else {
+            searchingFromPicks = false;
         }
         refreshListUi();
     }
@@ -961,7 +979,8 @@ public class SkillsActivity extends Activity {
             } else {
                 stateProgress.setVisibility(View.GONE);
                 stateRetry.setVisibility(View.GONE);
-                stateText.setText(Strings.t(this, "no_matching_skills"));
+                stateText.setText(Strings.t(this, searchingFromPicks
+                        ? "no_matching_skills_search" : "no_matching_skills"));
             }
         }
 
@@ -1304,6 +1323,10 @@ public class SkillsActivity extends Activity {
             }
             Skill skill = getItem(position);
             holder.name.setText(skill.name);
+            holder.source.setText(Strings.t(SkillsActivity.this,
+                    skill.curated ? "search_source_picks" : "search_source_full"));
+            holder.source.setVisibility(
+                    searchingFromPicks ? View.VISIBLE : View.GONE);
             holder.description.setText(skill.description.isEmpty()
                     ? Strings.t(SkillsActivity.this, skill.descriptionBroken
                             ? "broken_description" : "broken_description")
@@ -1384,6 +1407,11 @@ public class SkillsActivity extends Activity {
             holder.name.setEllipsize(TextUtils.TruncateAt.END);
             card.addView(holder.name);
 
+            holder.source = monoLabel("");
+            holder.source.setPadding(0, Theme.dp(SkillsActivity.this, 4), 0, 0);
+            holder.source.setVisibility(View.GONE);
+            card.addView(holder.source);
+
             LinearLayout chips = new LinearLayout(SkillsActivity.this);
             chips.setOrientation(LinearLayout.HORIZONTAL);
             chips.setGravity(Gravity.CENTER_VERTICAL);
@@ -1457,6 +1485,7 @@ public class SkillsActivity extends Activity {
 
     private static final class Holder {
         TextView name;
+        TextView source;
         TextView badge;
         TextView category;
         TextView license;

@@ -485,6 +485,20 @@ final class Strings {
                 "Lisensi tidak dinyatakan");
         put("license_chip", "License %1$s", "Lisensi %1$s");
         put("install_again", "Install Again", "Install Lagi");
+        put("search_full_notice",
+                "Searching the full catalog too: Rustiverse Picks come first, "
+                        + "then Full catalog results (mostly not reviewed).",
+                "Pencarian juga mencakup katalog penuh: Pilihan Rustiverse "
+                        + "tampil duluan, lalu hasil Semua katalog "
+                        + "(kebanyakan belum ditinjau).");
+        put("search_source_picks", "RUSTIVERSE PICKS", "PILIHAN RUSTIVERSE");
+        put("search_source_full", "FULL CATALOG", "SEMUA KATALOG");
+        put("no_matching_skills_search",
+                "No skills match in Rustiverse Picks or the full catalog. "
+                        + "Try different keywords or clear the filters.",
+                "Tidak ada skill yang cocok di Pilihan Rustiverse maupun "
+                        + "katalog penuh. Coba kata kunci lain atau "
+                        + "longgarkan filternya.");
         put("tab_picks", "Rustiverse Picks", "Pilihan Rustiverse");
         put("tab_full", "Full catalog", "Semua katalog");
         put("full_catalog_warning",

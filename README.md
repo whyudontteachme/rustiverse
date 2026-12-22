@@ -10,12 +10,25 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.1 (versionCode 18), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.1, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.2 (versionCode 19), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.2, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.2
+
+- **Windows per-profile proxy fixed.** On Windows the proxy is a
+  WebView2 environment setting, so a proxied profile now gets its own
+  WebView2 environment folder instead of failing to open after a
+  direct profile was already running. A profile that fails to open no
+  longer locks the UI, and the error box can be dismissed or jump
+  straight to editing that profile's route. Fail-closed stays: a
+  proxied profile never silently falls back to a direct connection.
+  Honest note: on Windows the login session inside a proxied profile
+  is separate from the direct one, so you sign in again inside it,
+  and changing the proxy endpoint means signing in again.
 
 ## What's new in v1.0.1
 

@@ -19,6 +19,10 @@ separate profiles for you to sign in to.
 
 ## What's new in v1.0.3
 
+- **macOS build follows later.** The v1.0.3 macOS installer is not
+  in this release yet because GitHub's macOS runners kept cancelling
+  the job in the queue; it will be added to this release when the
+  build gets through. Windows, Linux, and Android are complete.
 - **Connector popups fixed.** Connecting Gmail and other connectors
   inside a profile no longer fails with "please allow pop-ups":
   `window.open` now returns a real-looking window whose address is

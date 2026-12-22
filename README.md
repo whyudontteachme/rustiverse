@@ -10,12 +10,33 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.2 (versionCode 19), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.2, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.3 (versionCode 20), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.3, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.3
+
+- **Connector popups fixed.** Connecting Gmail and other connectors
+  inside a profile no longer fails with "please allow pop-ups":
+  `window.open` now returns a real-looking window whose address is
+  forwarded to the profile's in-app popup tab, so the OAuth callback
+  still returns to the profile that started it.
+- **Update check.** Desktop and Android check GitHub for a newer
+  release (cached 24 hours, silent on failure) and show a small
+  banner with a download button. No silent auto-install.
+- **Profile export/import.** Export your profile list and settings
+  (theme, language, route labels) to a JSON file and import them on
+  another device. Proxy credentials are always stripped, and no
+  login sessions, passwords, or supporter codes are included —
+  imported profiles start signed out.
+- **Per-profile zoom (desktop).** Each profile remembers its own
+  zoom level, with toolbar − / % / + controls.
+- **Tier-aware supporter dialog.** Once you are Unlimited, the
+  redeem form is gone and the dialog shows your redeemed status
+  instead. Supporter users still see the form to upgrade.
 
 ## What's new in v1.0.2
 

@@ -439,7 +439,7 @@
       <circle cx="54" cy="54" r="6" class="lgdot"/>
     </svg>
     <span class="name">Rustiverse</span>
-    <span class="badge">v1.0.2</span>
+    <span class="badge">v1.0.3</span>
     <span class="spacer"></span>
     <div class="theme-picker" role="group" data-i18n-aria="themeAria" aria-label="Theme">
       <span class="mono theme-label" data-i18n="themeLabel">Theme</span>
@@ -577,6 +577,7 @@
       <div class="panel warn">
         <h3 data-i18n="statusT">Current status</h3>
         <ul>
+          <li data-i18n-html="st103"><strong>v1.0.3:</strong> connector popups fixed (no more "allow pop-ups" when connecting Gmail), update check with a download banner, profile export/import, per-profile zoom on desktop, and a tier-aware supporter dialog.</li>
           <li data-i18n-html="st102"><strong>v1.0.2:</strong> Windows per-profile proxy fixed — a proxied profile now gets its own WebView2 environment, a failed profile no longer locks the UI, and the error box can be dismissed or jump straight to editing the route. On Windows the login session inside a proxied profile is separate, so you sign in again there.</li>
           <li data-i18n-html="st101"><strong>v1.0.1:</strong> searching skills from the Rustiverse Picks tab now also searches the full catalog, with Picks results first and full-catalog results labeled below.</li>
           <li data-i18n-html="st10"><strong>v1.0: many Muse accounts, one app.</strong> Android and desktop profiles each open the official muse.ai in an isolated session, with an in-chat account switcher, an adaptive keep-alive WebView pool, a Community tab from GitHub Discussions, curated skill picks with the full catalog behind a not-reviewed warning and risk labels, four distinct AA-contrast themes, per-profile proxy, and real file downloads including blob attachments. Free for up to 3 accounts; a supporter code (thank-you for a voluntary donation of at least Rp10.000 via <a href="https://saweria.co/whyudontteachme">Saweria</a>, claimed via Telegram @btwpay_id) raises it to 8, unlimited removes the limit, and every other feature is open to everyone.</li>
@@ -851,6 +852,8 @@
         id: "Yang disimpan aplikasi hanya daftar nama profil. Sesi login disimpan WebView di profilnya masing-masing, seperti di browser." },
       sec4: { en: "No API is used to control your account.", id: "Tidak ada API yang dipakai untuk mengendalikan akunmu." },
       statusT: { en: "Current status", id: "Status saat ini" },
+      st103: { en: `<strong>v1.0.3:</strong> connector popups fixed (no more "allow pop-ups" when connecting Gmail), update check with a download banner, profile export/import, per-profile zoom on desktop, and a tier-aware supporter dialog.`,
+        id: `<strong>v1.0.3:</strong> popup konektor diperbaiki (tidak ada lagi "allow pop-ups" saat connect Gmail), cek update dengan banner unduh, ekspor/impor profil, zoom per profil di desktop, dan dialog supporter sadar tier.` },
       st102: { en: `<strong>v1.0.2:</strong> Windows per-profile proxy fixed — a proxied profile now gets its own WebView2 environment, a failed profile no longer locks the UI, and the error box can be dismissed or jump straight to editing the route. On Windows the login session inside a proxied profile is separate, so you sign in again there.`,
         id: `<strong>v1.0.2:</strong> proxy per profil di Windows diperbaiki — profil ber-proxy sekarang punya environment WebView2 sendiri, profil yang gagal tidak lagi mengunci UI, dan kotak error bisa ditutup atau langsung lompat ke edit rute. Di Windows sesi login di dalam profil ber-proxy terpisah, jadi login lagi di dalamnya.` },
       st101: { en: `<strong>v1.0.1:</strong> searching skills from the Rustiverse Picks tab now also searches the full catalog, with Picks results first and full-catalog results labeled below.`,

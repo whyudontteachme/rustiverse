@@ -1784,7 +1784,7 @@ fn validate_profile_popup_url(text: &str) -> Result<tauri::Url, String> {
         && url.query().is_none()
         && url.fragment().is_none()
         && match url.host_str() {
-            Some("muse.ai") => matches!(url.path(), "/settings" | "/settings/"),
+            Some("muse.ai") => matches!(url.path(), "/subscriptions" | "/subscriptions/"),
             Some("ipapi.co") => matches!(url.path(), "/json" | "/json/"),
             _ => false,
         };

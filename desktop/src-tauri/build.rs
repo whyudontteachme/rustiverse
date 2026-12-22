@@ -19,6 +19,8 @@ fn main() {
             "set_skill_mode",
             "set_overlay_mode",
             "open_external_url",
+            "export_profiles",
+            "set_profile_zoom",
             "set_language",
         ]),
     ))

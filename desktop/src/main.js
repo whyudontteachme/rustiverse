@@ -26,6 +26,11 @@
 // get_supporter/redeem_supporter_code); frontend hanya menampilkan
 // state { tier, limit, count } dan modal penebusan. Kena batas
 // akun saat tambah profil membuka modal supporter.
+// Tambahan lokal belum rilis: cek update GitHub sopan (cache 24 jam,
+// gagal diam, tanpa auto-install), ekspor/impor profil+pengaturan
+// JSON (proxy tanpa kredensial, tanpa sesi/kode supporter), zoom
+// per profil persisten di profiles.json (popup mengikuti pemilik),
+// dan modal supporter sadar tier (Unlimited: tanpa form kode).
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
@@ -48,6 +53,194 @@ const SUPPORTER_TELEGRAM_URL = "https://t.me/btwpay_id";
 // divalidasi ulang di Rust (open_profile_popup_url), frontend
 // tidak bisa membuka alamat bebas di sesi profil.
 const TEST_IP_URL = "https://ipapi.co/json/";
+
+// ---------- Fungsi murni (tanpa DOM/invoke; bisa disimulasikan di node) ----------
+// Blok ini sengaja bebas dependensi browser supaya logika banding
+// versi, redaksi proxy, dan validasi/perencanaan impor bisa diuji
+// apa adanya di node dengan mengekstrak blok penanda ini.
+// [pure-helpers-start]
+
+// Parse "v1.2.3" / "1.2" / "1.2.3-beta.1" -> { parts:[1,2,3], pre:"beta.1" }
+// atau null bila bukan semver yang masuk akal.
+function parseVersion(text) {
+  if (typeof text !== "string") return null;
+  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
+    .exec(text.trim());
+  if (!match) return null;
+  return {
+    parts: [Number(match[1]), Number(match[2]), Number(match[3] || 0)],
+    pre: match[4] || "",
+  };
+}
+
+// Banding semver: -1 a<b, 0 sama, 1 a>b, null bila salah satu tidak
+// valid. Rilis penuh > prerelease versi yang sama (1.0.3 > 1.0.3-beta).
+function compareVersions(a, b) {
+  const va = parseVersion(a);
+  const vb = parseVersion(b);
+  if (!va || !vb) return null;
+  for (let i = 0; i < 3; i++) {
+    if (va.parts[i] !== vb.parts[i]) return va.parts[i] < vb.parts[i] ? -1 : 1;
+  }
+  if (va.pre === vb.pre) return 0;
+  if (!va.pre) return 1;
+  if (!vb.pre) return -1;
+  const pa = va.pre.split(".");
+  const pb = vb.pre.split(".");
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if (pa[i] === undefined) return -1;
+    if (pb[i] === undefined) return 1;
+    const na = /^\d+$/.test(pa[i]) ? Number(pa[i]) : null;
+    const nb = /^\d+$/.test(pb[i]) ? Number(pb[i]) : null;
+    if (na !== null && nb !== null) {
+      if (na !== nb) return na < nb ? -1 : 1;
+    } else if (pa[i] !== pb[i]) {
+      return pa[i] < pb[i] ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+function isNewerVersion(candidate, current) {
+  return compareVersions(candidate, current) === 1;
+}
+
+// Buang kredensial (user/password) dari URL proxy:
+// "socks5://user:pass@host:1080" -> { url:"socks5://host:1080", redacted:true }.
+// Cermin JS dari proxy_export di Rust; dipakai validasi impor supaya
+// file berisi kredensial tidak pernah memasangnya apa adanya.
+function redactProxyUrl(text) {
+  const raw = typeof text === "string" ? text.trim() : "";
+  if (!raw) return { url: "", redacted: false };
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { url: "", redacted: true };
+  }
+  const redacted = Boolean(url.username || url.password);
+  url.username = "";
+  url.password = "";
+  return { url: url.toString().replace(/\/$/, ""), redacted };
+}
+
+const IMPORT_MAX_PROFILES = 100;
+const IMPORT_MAX_NAME = 40;
+const IMPORT_MAX_LABEL = 40;
+const IMPORT_MAX_COUNTRY = 56;
+const IMPORT_MAX_PROXY = 512;
+
+function importFieldError(value, max) {
+  return typeof value !== "string"
+    || value.length > max
+    || /[\u0000-\u001f\u007f]/.test(value);
+}
+
+// Validasi ketat dokumen ekspor profil. Mengembalikan
+// { ok:true, settings:{theme,language}, profiles:[{name,label,
+// country,proxy_url}], redactedCount } atau { ok:false, reason }
+// dengan reason kode stabil untuk pesan UI. Kredensial proxy di
+// file diredaksi (bukan ditolak) dan dihitung; proxy tersamar
+// (mengandung •) ditolak karena password aslinya memang tidak ada.
+function validateImportData(data) {
+  const fail = (reason) => ({ ok: false, reason });
+  if (!data || typeof data !== "object" || Array.isArray(data)) return fail("not_object");
+  if (data.app !== "rustiverse") return fail("app");
+  if (data.schema_version !== 1) return fail("schema_version");
+  if (data.exported_at !== undefined
+      && (typeof data.exported_at !== "string" || data.exported_at.length > 64)) {
+    return fail("exported_at");
+  }
+  let settings = { theme: null, language: null };
+  if (data.settings !== undefined) {
+    if (!data.settings || typeof data.settings !== "object"
+        || Array.isArray(data.settings)) return fail("settings");
+    const { theme, language } = data.settings;
+    if (theme !== undefined && !THEMES.includes(theme)) return fail("settings.theme");
+    if (language !== undefined && language !== "en" && language !== "id") {
+      return fail("settings.language");
+    }
+    settings = { theme: theme ?? null, language: language ?? null };
+  }
+  if (!Array.isArray(data.profiles)) return fail("profiles");
+  if (data.profiles.length < 1 || data.profiles.length > IMPORT_MAX_PROFILES) {
+    return fail("profiles_count");
+  }
+  const profiles = [];
+  let redactedCount = 0;
+  for (const entry of data.profiles) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return fail("profile_type");
+    }
+    const name = typeof entry.name === "string" ? entry.name.trim() : entry.name;
+    if (importFieldError(name, IMPORT_MAX_NAME) || !name) return fail("profile_name");
+    const label = entry.label ?? "";
+    const country = entry.country ?? "";
+    const proxy = entry.proxy_url ?? "";
+    if (importFieldError(label, IMPORT_MAX_LABEL)) return fail("profile_label");
+    if (importFieldError(country, IMPORT_MAX_COUNTRY)) return fail("profile_country");
+    if (importFieldError(proxy, IMPORT_MAX_PROXY)) return fail("profile_proxy");
+    let proxyUrl = "";
+    if (proxy.trim()) {
+      if (proxy.includes("•")) return fail("profile_proxy_masked");
+      let parsed;
+      try {
+        parsed = new URL(proxy.trim());
+      } catch {
+        return fail("profile_proxy");
+      }
+      if (!["http:", "socks5:"].includes(parsed.protocol)
+          || !parsed.hostname || !parsed.port || parsed.port === "0"
+          || !["", "/"].includes(parsed.pathname)
+          || parsed.search || parsed.hash) {
+        return fail("profile_proxy");
+      }
+      const clean = redactProxyUrl(proxy);
+      proxyUrl = clean.url;
+      if (clean.redacted) redactedCount += 1;
+    }
+    profiles.push({
+      name,
+      label: label.trim(),
+      country: country.trim(),
+      proxy_url: proxyUrl,
+    });
+  }
+  return { ok: true, settings, profiles, redactedCount };
+}
+
+// Rencanakan impor terhadap nama yang sudah ada + batas tier:
+// bentrok nama (termasuk sesama isi file) diganti "Nama (2)", dst
+// (jelas dilaporkan), dan penambahan berhenti jujur di batas akun
+// (limit null = unlimited). Murni: tidak menyentuh backend.
+function planImport(existingNames, importProfiles, currentCount, limit) {
+  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
+  const planned = [];
+  const renamed = [];
+  let skippedLimit = 0;
+  for (const profile of importProfiles) {
+    if (limit != null && currentCount + planned.length >= limit) {
+      skippedLimit += 1;
+      continue;
+    }
+    let name = profile.name;
+    if (taken.has(name.toLowerCase())) {
+      let n = 2;
+      for (;;) {
+        const suffix = ` (${n})`;
+        const base = profile.name.slice(0, IMPORT_MAX_NAME - suffix.length).trimEnd();
+        name = base + suffix;
+        if (!taken.has(name.toLowerCase())) break;
+        n += 1;
+      }
+      renamed.push({ from: profile.name, to: name });
+    }
+    taken.add(name.toLowerCase());
+    planned.push({ ...profile, name });
+  }
+  return { planned, renamed, skippedLimit };
+}
+// [pure-helpers-end]
 
 // ---------- Dwibahasa EN (default) / ID ----------
 // Satu-satunya tempat string UI: kunci sama di kedua bahasa, {nama}
@@ -342,6 +535,30 @@ custom skill with license and source attribution.`,
     errSupporterInvalid: "that supporter code is not valid",
     errAccountLimit: "account limit reached for your current plan",
     errSaveSupporter: "failed to save the supporter state ({detail})",
+    supporterRedeemedUnlimited: "Unlimited is active on this computer — no account limit. Your code was already redeemed, so there is nothing more to enter.",
+    supporterRedeemedSerial: "Redeemed code serial: {serial} (the full code is never stored).",
+    supporterUpgradeText: "You are on Supporter (8 accounts). Redeeming an Unlimited code below removes the account limit entirely; a larger donation or license arrangement gets one — ask first on Telegram.",
+    updateAvailable: "Rustiverse {version} is available (you have {current}).",
+    updateDownload: "Download update ↗",
+    updateDismiss: "Dismiss update notice",
+    zoomOut: "Zoom out (Ctrl+-)",
+    zoomIn: "Zoom in (Ctrl++)",
+    zoomReset: "Reset zoom to 100% (Ctrl+0)",
+    zoomLabel: "Profile zoom",
+    backupLabel: "Profiles backup",
+    exportProfiles: "Export profiles",
+    importProfiles: "Import profiles",
+    exportDone: "Exported {count} profile(s) to Downloads/{file}. Sessions, passwords, and supporter codes are never included.",
+    exportRedacted: "Proxy credentials were removed from {count} profile(s) in the export — re-enter them after importing.",
+    exportFailed: "Export failed: {detail}",
+    importInvalid: "That file is not a valid Rustiverse profile export ({reason}). Nothing was imported.",
+    importTooLarge: "That file is too large to be a profile export. Nothing was imported.",
+    importSummary: "Import done: {added} profile(s) added, {renamed} renamed to avoid name clashes, {skippedLimit} skipped at your plan's account limit, {failed} failed.",
+    importRenamedList: "Renamed: {list}.",
+    importRedacted: "Proxy credentials found in the file were removed from {count} profile(s) — re-enter them in Route & proxy.",
+    importSettingsApplied: "Theme and language from the file were applied.",
+    errExportInvalid: "export request was not valid",
+    errExportWrite: "failed to write the export file ({detail})",
   },
   id: {
     menuCatalogHint: "katalog",
@@ -629,6 +846,30 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     errSupporterInvalid: "kode supporter itu tidak valid",
     errAccountLimit: "batas akun paket saat ini sudah tercapai",
     errSaveSupporter: "gagal menyimpan state supporter ({detail})",
+    supporterRedeemedUnlimited: "Unlimited aktif di komputer ini — tanpa batas akun. Kodemu sudah ditebus, jadi tidak ada lagi yang perlu dimasukkan.",
+    supporterRedeemedSerial: "Serial kode yang ditebus: {serial} (kode utuhnya tidak pernah disimpan).",
+    supporterUpgradeText: "Kamu di tier Supporter (8 akun). Menebus kode Unlimited di bawah menghapus batas akun sepenuhnya; donasi lebih besar atau kesepakatan lisensi bisa mendapatkannya — tanya dulu lewat Telegram.",
+    updateAvailable: "Rustiverse {version} tersedia (kamu memakai {current}).",
+    updateDownload: "Unduh update ↗",
+    updateDismiss: "Tutup pemberitahuan update",
+    zoomOut: "Perkecil zoom (Ctrl+-)",
+    zoomIn: "Perbesar zoom (Ctrl++)",
+    zoomReset: "Reset zoom ke 100% (Ctrl+0)",
+    zoomLabel: "Zoom profil",
+    backupLabel: "Cadangan profil",
+    exportProfiles: "Ekspor profil",
+    importProfiles: "Impor profil",
+    exportDone: "Mengekspor {count} profil ke Downloads/{file}. Sesi, password, dan kode supporter tidak pernah ikut.",
+    exportRedacted: "Kredensial proxy dibuang dari {count} profil di ekspor — masukkan lagi setelah impor.",
+    exportFailed: "Ekspor gagal: {detail}",
+    importInvalid: "File itu bukan ekspor profil Rustiverse yang valid ({reason}). Tidak ada yang diimpor.",
+    importTooLarge: "File itu terlalu besar untuk ekspor profil. Tidak ada yang diimpor.",
+    importSummary: "Impor selesai: {added} profil ditambahkan, {renamed} diganti nama karena bentrok, {skippedLimit} dilewati karena batas akun paketmu, {failed} gagal.",
+    importRenamedList: "Diganti nama: {list}.",
+    importRedacted: "Kredensial proxy yang ada di file dibuang dari {count} profil — masukkan lagi di Rute & proxy.",
+    importSettingsApplied: "Tema dan bahasa dari file diterapkan.",
+    errExportInvalid: "permintaan ekspor tidak valid",
+    errExportWrite: "gagal menulis file ekspor ({detail})",
   },
 };
 
@@ -683,6 +924,8 @@ const BACKEND_ERROR_KEYS = {
   supporter_invalid: "errSupporterInvalid",
   account_limit: "errAccountLimit",
   save_supporter: "errSaveSupporter",
+  export_invalid: "errExportInvalid",
+  export_write: "errExportWrite",
 };
 
 function backendErrorText(error) {
@@ -1179,6 +1422,19 @@ document.addEventListener("keydown", (event) => {
     else openQuick();
     return;
   }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !quickOpen) {
+    const active = activeProfile();
+    if (active && !skillMode && ["+", "=", "-", "_", "0"].includes(event.key)) {
+      event.preventDefault();
+      if (event.key === "0") setActiveZoom(1);
+      else if (event.key === "+" || event.key === "=") {
+        setActiveZoom((active.zoom || 1) + ZOOM_STEP);
+      } else {
+        setActiveZoom((active.zoom || 1) - ZOOM_STEP);
+      }
+      return;
+    }
+  }
   if (!quickOpen) return;
   if (event.key === "Escape") {
     event.preventDefault();
@@ -1506,6 +1762,25 @@ function renderSupporter() {
       limit: supporter.limit,
     });
   }
+  // Sadar tier: Unlimited sudah ter-redeem — form kode, ajakan
+  // donasi, dan tombol donasi disembunyikan, status jujur + serial
+  // (bukan kode utuh) yang tampil. Supporter: form tetap ada dengan
+  // penjelasan naik ke Unlimited. Free: seperti semula.
+  const unlimited = tier === 2;
+  document.getElementById("supporter-form").hidden = unlimited;
+  document.getElementById("supporter-donate-text").hidden = unlimited;
+  document.querySelector(".supporter-donate").hidden = unlimited;
+  const redeemedEl = document.getElementById("supporter-redeemed");
+  redeemedEl.hidden = !unlimited;
+  if (unlimited) {
+    redeemedEl.textContent = t("supporterRedeemedUnlimited")
+      + (supporter && supporter.serial
+        ? " " + t("supporterRedeemedSerial", { serial: supporter.serial })
+        : "");
+  }
+  const upgradeEl = document.getElementById("supporter-upgrade");
+  upgradeEl.hidden = tier !== 1;
+  if (tier === 1) upgradeEl.textContent = t("supporterUpgradeText");
   const limitEl = document.getElementById("supporter-limit-note");
   const showLimit =
     supporterLimitHit && supporter && supporter.limit != null;
@@ -1534,7 +1809,11 @@ async function openSupporterDialog(opener, limitHit = false) {
   await fetchSupporter();
   await setOverlay(true);
   supporterDialog.showModal();
-  document.getElementById("supporter-code").focus();
+  if (supporter && supporter.tier === 2) {
+    document.getElementById("supporter-close").focus();
+  } else {
+    document.getElementById("supporter-code").focus();
+  }
 }
 
 async function closeSupporterDialog() {
@@ -1627,6 +1906,307 @@ document
     }));
   });
 
+// ---------- Cek update (sopan, tanpa auto-install) ----------
+// Sekali per 24 jam (cache localStorage) tanya rilis terbaru GitHub;
+// gagal apa pun = diam. Bila tag lebih baru dari versi terpasang,
+// banner kecil di sidebar menawarkan unduhan di browser sistem —
+// tidak ada unduhan/pemasangan otomatis. Menutup banner mengingat
+// tag itu, jadi versi yang sama tidak menagih lagi.
+const UPDATE_API_URL =
+  "https://api.github.com/repos/whyudontteachme/rustiverse/releases/latest";
+const UPDATE_CACHE_KEY = "rustiverse.updateCheck.v1";
+const UPDATE_DISMISSED_KEY = "rustiverse.updateDismissedTag";
+const UPDATE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Cadangan bila getVersion Tauri tidak tersedia; samakan dengan
+// version di tauri.conf.json / Cargo.toml / package.json.
+const APP_VERSION_FALLBACK = "1.0.2";
+let updateInfo = null; // { version, url } rilis lebih baru yang tampil
+
+function pickUpdateAssetUrl(assets) {
+  if (!Array.isArray(assets)) return null;
+  const ua = navigator.userAgent || "";
+  const wanted = /Windows/i.test(ua)
+    ? [".exe", ".msi"]
+    : /Macintosh|Mac OS/i.test(ua)
+      ? [".dmg"]
+      : [".appimage", ".deb"];
+  for (const ext of wanted) {
+    const asset = assets.find((a) => a
+      && typeof a.browser_download_url === "string"
+      && a.browser_download_url.toLowerCase().endsWith(ext)
+      && a.browser_download_url.startsWith(
+        "https://github.com/whyudontteachme/rustiverse/releases/download/"));
+    if (asset) return asset.browser_download_url;
+  }
+  return null;
+}
+
+function renderUpdateBanner() {
+  const banner = document.getElementById("update-banner");
+  banner.hidden = !updateInfo;
+  if (updateInfo) {
+    document.getElementById("update-text").textContent = t("updateAvailable", {
+      version: updateInfo.version,
+      current: updateInfo.current,
+    });
+  }
+}
+
+async function checkForUpdate() {
+  try {
+    let current = APP_VERSION_FALLBACK;
+    try {
+      const version = await window.__TAURI__?.app?.getVersion?.();
+      if (parseVersion(version)) current = version;
+    } catch {
+      // Tetap pakai cadangan di atas.
+    }
+    let cached = null;
+    try {
+      cached = JSON.parse(localStorage.getItem(UPDATE_CACHE_KEY) || "null");
+    } catch {
+      cached = null;
+    }
+    let release = null;
+    if (cached && Date.now() - cached.checkedAt < UPDATE_MAX_AGE_MS) {
+      release = cached;
+    } else {
+      const response = await fetch(UPDATE_API_URL, {
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (typeof data.tag_name !== "string"
+          || typeof data.html_url !== "string"
+          || !data.html_url.startsWith(
+            "https://github.com/whyudontteachme/rustiverse/releases/")) return;
+      release = {
+        checkedAt: Date.now(),
+        tag: data.tag_name,
+        url: pickUpdateAssetUrl(data.assets) || data.html_url,
+      };
+      try {
+        localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify(release));
+      } catch {
+        // Cache gagal disimpan: cek berikutnya mengulang fetch.
+      }
+    }
+    if (!release || !isNewerVersion(release.tag, current)) return;
+    let dismissed = null;
+    try {
+      dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY);
+    } catch {
+      dismissed = null;
+    }
+    if (dismissed === release.tag) return;
+    updateInfo = {
+      version: release.tag.replace(/^v/i, ""),
+      current,
+      url: release.url,
+      tag: release.tag,
+    };
+    renderUpdateBanner();
+  } catch {
+    // Offline / API berubah / rate limit: diam, aplikasi tetap jalan.
+  }
+}
+
+document.getElementById("update-download").addEventListener("click", async () => {
+  if (!updateInfo) return;
+  try {
+    await invoke("open_external_url", { url: updateInfo.url });
+  } catch (e) {
+    showError(() => backendErrorText(e));
+  }
+});
+document.getElementById("update-dismiss").addEventListener("click", () => {
+  if (updateInfo) {
+    try {
+      localStorage.setItem(UPDATE_DISMISSED_KEY, updateInfo.tag);
+    } catch {
+      // Gagal simpan: banner tetap tutup untuk sesi ini.
+    }
+  }
+  updateInfo = null;
+  renderUpdateBanner();
+});
+
+// ---------- Ekspor / impor profil + pengaturan ----------
+// Ekspor ditulis Rust ke Downloads (proxy tanpa kredensial; sesi,
+// password, kode supporter tidak pernah ikut). Impor membaca file
+// pilihan pengguna, validasi ketat (validateImportData), lalu
+// membuat profil lewat add_profile/update_profile_route yang sama
+// seperti UI manual — batas tier ditegakkan backend dan direncanakan
+// jujur di depan (planImport), bentrok nama diganti nama jelas.
+let backupNoticeRender = null;
+function renderBackupNotice() {
+  const el = document.getElementById("backup-notice");
+  el.hidden = !backupNoticeRender;
+  el.textContent = backupNoticeRender ? backupNoticeRender() : "";
+}
+function showBackupNotice(render) {
+  backupNoticeRender = render;
+  renderBackupNotice();
+}
+
+document.getElementById("export-profiles").addEventListener("click", async () => {
+  try {
+    const result = await invoke("export_profiles", {
+      theme,
+      language: lang,
+      exportedAt: new Date().toISOString(),
+    });
+    showBackupNotice(() => {
+      let text = t("exportDone", {
+        count: result.profile_count,
+        file: result.file_name,
+      });
+      if (result.redacted_count > 0) {
+        text += " " + t("exportRedacted", { count: result.redacted_count });
+      }
+      return text;
+    });
+  } catch (e) {
+    showBackupNotice(() => t("exportFailed", { detail: backendErrorText(e) }));
+  }
+});
+
+const importFileEl = document.getElementById("import-file");
+document.getElementById("import-profiles").addEventListener("click", () => {
+  importFileEl.value = "";
+  importFileEl.click();
+});
+importFileEl.addEventListener("change", async () => {
+  const file = importFileEl.files && importFileEl.files[0];
+  if (!file) return;
+  if (file.size > 1024 * 1024) {
+    showBackupNotice(() => t("importTooLarge"));
+    return;
+  }
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    showBackupNotice(() => t("importInvalid", { reason: "json" }));
+    return;
+  }
+  const validated = validateImportData(data);
+  if (!validated.ok) {
+    showBackupNotice(() => t("importInvalid", { reason: validated.reason }));
+    return;
+  }
+  await fetchSupporter();
+  const plan = planImport(
+    profiles.map((p) => p.name),
+    validated.profiles,
+    profiles.length,
+    supporter ? supporter.limit : null
+  );
+  let added = 0;
+  let failed = 0;
+  for (const entry of plan.planned) {
+    try {
+      const created = await invoke("add_profile", { name: entry.name });
+      if (entry.proxy_url || entry.label || entry.country) {
+        await invoke("update_profile_route", {
+          id: created.id,
+          proxyUrl: entry.proxy_url,
+          proxyLabel: entry.label,
+          proxyCountry: entry.country,
+        });
+      }
+      added += 1;
+    } catch {
+      // Batas akun backend / nama bentrok balapan: hitung jujur,
+      // lanjut ke entri berikutnya.
+      failed += 1;
+    }
+  }
+  let settingsApplied = false;
+  if (validated.settings.theme && validated.settings.theme !== theme) {
+    theme = validated.settings.theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Gagal simpan: tema tetap berlaku untuk sesi ini.
+    }
+    applyTheme();
+    settingsApplied = true;
+  }
+  if (validated.settings.language && validated.settings.language !== lang) {
+    setLanguage(validated.settings.language);
+    settingsApplied = true;
+  }
+  const summary = {
+    added,
+    renamed: plan.renamed.length,
+    skippedLimit: plan.skippedLimit,
+    failed,
+    renamedList: plan.renamed.map((r) => `${r.from} → ${r.to}`).join(", "),
+    redacted: validated.redactedCount,
+    settingsApplied,
+  };
+  showBackupNotice(() => {
+    let text = t("importSummary", summary);
+    if (summary.renamedList) {
+      text += " " + t("importRenamedList", { list: summary.renamedList });
+    }
+    if (summary.redacted > 0) {
+      text += " " + t("importRedacted", { count: summary.redacted });
+    }
+    if (summary.settingsApplied) text += " " + t("importSettingsApplied");
+    return text;
+  });
+  refresh();
+});
+
+// ---------- Zoom per profil ----------
+// Nilai persisten di profiles.json lewat set_profile_zoom (Rust
+// menerapkan ke webview profil + popup-nya). Langkah 10%, rentang
+// 50–200%. Shortcut Ctrl/Cmd +/−/0 hanya saat fokus di shell
+// (sama seperti Ctrl+K); di dalam chat muse.ai tombol toolbar
+// adalah jalur yang selalu bisa diklik.
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2;
+const ZOOM_STEP = 0.1;
+
+function renderZoom() {
+  const active = activeProfile();
+  const zoom = active && typeof active.zoom === "number" ? active.zoom : 1;
+  document.getElementById("zoom-reset").textContent =
+    `${Math.round(zoom * 100)}%`;
+  const disabled = !active || skillMode;
+  for (const id of ["zoom-out", "zoom-reset", "zoom-in"]) {
+    document.getElementById(id).disabled = disabled;
+  }
+}
+
+async function setActiveZoom(next) {
+  const active = activeProfile();
+  if (!active || skillMode) return;
+  const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN,
+    Math.round(next * 100) / 100));
+  if (zoom === active.zoom) return;
+  try {
+    active.zoom = await invoke("set_profile_zoom", { id: active.id, zoom });
+  } catch (e) {
+    showError(() => backendErrorText(e));
+  }
+  renderZoom();
+}
+
+document.getElementById("zoom-in").addEventListener("click", () => {
+  const active = activeProfile();
+  if (active) setActiveZoom((active.zoom || 1) + ZOOM_STEP);
+});
+document.getElementById("zoom-out").addEventListener("click", () => {
+  const active = activeProfile();
+  if (active) setActiveZoom((active.zoom || 1) - ZOOM_STEP);
+});
+document.getElementById("zoom-reset").addEventListener("click", () =>
+  setActiveZoom(1)
+);
+
 function setAddOpen(open) {
   formEl.hidden = !open;
   addToggleEl.setAttribute("aria-expanded", open ? "true" : "false");
@@ -1704,6 +2284,7 @@ function applyModeUi() {
       : active
         ? `${active.name} · ${routeLabel(active)}`
         : "";
+  renderZoom();
 }
 
 async function setSkillMode(visible, page = "skill") {
@@ -2757,6 +3338,9 @@ function applyLanguage() {
   renderRouteDialogHead();
   renderSupporter();
   renderSupporterMessage();
+  renderUpdateBanner();
+  renderBackupNotice();
+  renderZoom();
   renderNotice();
   renderDownloadToast();
   if (pendingDelete) {
@@ -2854,3 +3438,4 @@ applyTheme();
 applyLanguage();
 invoke("set_language", { lang }).catch(() => {});
 refresh();
+checkForUpdate();

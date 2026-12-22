@@ -110,6 +110,26 @@ struct Profile {
     /// Negara proxy buatan pengguna, mis. "US".
     #[serde(default)]
     proxy_country: String,
+    /// Zoom webview profil ini (1.0 = 100%), persisten di
+    /// profiles.json. File lama tanpa field ini = 1.0; nilai di
+    /// luar 0.5..=2.0 / tidak finite disanitasi saat dipakai
+    /// (`sanitize_zoom`), jadi edit tangan tidak merusak sesi.
+    #[serde(default = "default_zoom")]
+    zoom: f64,
+}
+
+fn default_zoom() -> f64 {
+    1.0
+}
+
+/// Zoom hanya dipercaya di rentang UI 50%..200%; selain itu
+/// (termasuk NaN/inf dari profiles.json edit tangan) kembali 100%.
+fn sanitize_zoom(zoom: f64) -> f64 {
+    if zoom.is_finite() && (0.5..=2.0).contains(&zoom) {
+        (zoom * 100.0).round() / 100.0
+    } else {
+        1.0
+    }
 }
 
 /// Debug manual: `proxy_url` bisa memuat password, jadi yang tampil
@@ -124,6 +144,7 @@ impl std::fmt::Debug for Profile {
             .field("proxy_url", &proxy_display(&self.proxy_url))
             .field("proxy_label", &self.proxy_label)
             .field("proxy_country", &self.proxy_country)
+            .field("zoom", &self.zoom)
             .finish()
     }
 }
@@ -146,6 +167,8 @@ struct ProfileView {
     proxy_display: String,
     proxy_label: String,
     proxy_country: String,
+    /// Zoom tersimpan profil ini (tersanitasi 0.5..=2.0).
+    zoom: f64,
 }
 
 /// Id profil aktif yang tampil di area konten jendela utama.
@@ -280,6 +303,34 @@ fn proxy_display(proxy_url: &str) -> String {
         Some(port) => format!("{}://{auth}{host}:{port}", url.scheme()),
         None => format!("{}://{auth}{host}", url.scheme()),
     }
+}
+
+/// Bentuk proxy untuk ekspor profil: kredensial (user dan/atau
+/// password) dibuang seluruhnya, tersisa `skema://host:port`.
+/// Mengembalikan (url, teredaksi): `teredaksi` true bila ada
+/// kredensial yang dibuang atau proxy tersimpan tidak bisa diparse
+/// (diekspor kosong, isinya tidak pernah bocor apa adanya).
+fn proxy_export(proxy_url: &str) -> (String, bool) {
+    if proxy_url.trim().is_empty() {
+        return (String::new(), false);
+    }
+    let Ok(url) = proxy_url.parse::<tauri::Url>() else {
+        return (String::new(), true);
+    };
+    let Some(host) = url.host_str() else {
+        return (String::new(), true);
+    };
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
+    let redacted = !url.username().is_empty() || url.password().is_some();
+    let clean = match url.port() {
+        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    };
+    (clean, redacted)
 }
 
 /// Pasang proxy profil ke builder webview (profil utama maupun
@@ -997,6 +1048,10 @@ struct SupporterView {
     tier: u8,
     limit: Option<usize>,
     count: usize,
+    /// Serial kode yang ditebus (hex 12) untuk ditampilkan di modal
+    /// sebagai bukti tier; `None` saat free. Bukan kode utuh — kode
+    /// tidak pernah disimpan.
+    serial: Option<String>,
 }
 
 struct SupporterStore {
@@ -1037,11 +1092,16 @@ impl SupporterStore {
     }
 
     fn view(&self, count: usize) -> SupporterView {
-        let tier = self.tier();
+        let record = self.record.lock().expect("kunci supporter").clone();
         SupporterView {
-            tier,
-            limit: rustiverse_core::account_limit(tier),
+            tier: record.tier,
+            limit: rustiverse_core::account_limit(record.tier),
             count,
+            serial: if record.tier == rustiverse_core::TIER_FREE || record.serial.is_empty() {
+                None
+            } else {
+                Some(record.serial)
+            },
         }
     }
 }
@@ -1105,6 +1165,7 @@ fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> 
         proxy_display: proxy_display(&profile.proxy_url),
         proxy_label: profile.proxy_label.clone(),
         proxy_country: profile.proxy_country.clone(),
+        zoom: sanitize_zoom(profile.zoom),
     }
 }
 
@@ -1510,6 +1571,15 @@ fn open_popup_token(
         let (position, size) = popup_rect(app);
         let _ = webview.set_position(position);
         let _ = webview.set_size(size);
+        // Popup mengikuti zoom pemiliknya (nilai tersimpan terbaru,
+        // bukan salinan profil saat popup dibuka).
+        let zoom = store
+            .snapshot()
+            .iter()
+            .find(|p| p.id == profile.id)
+            .map(|p| sanitize_zoom(p.zoom))
+            .unwrap_or_else(|| sanitize_zoom(profile.zoom));
+        let _ = webview.set_zoom(zoom);
         if active_id(app).as_deref() == Some(profile.id.as_str())
             && !skill_mode(app)
             && !overlay_mode(app)
@@ -1637,6 +1707,11 @@ fn ensure_profile_webview(
                 "proxy_webview_failed"
             };
             return Err(err_code_detail(code, e));
+        }
+        // Zoom tersimpan profil ini diterapkan ke webview barunya;
+        // sesi/identifier tidak berubah, hanya skala tampil.
+        if let Some(webview) = app.get_webview(&label) {
+            let _ = webview.set_zoom(sanitize_zoom(profile.zoom));
         }
     }
     Ok(())
@@ -1914,6 +1989,7 @@ fn add_profile(
         proxy_url: String::new(),
         proxy_label: String::new(),
         proxy_country: String::new(),
+        zoom: default_zoom(),
     };
     profiles.push(profile.clone());
     store.save(&profiles)?;
@@ -2432,6 +2508,134 @@ async fn delete_profile(
     session_result
 }
 
+/// Hasil ekspor profil untuk frontend: nama file yang tersimpan di
+/// folder Downloads, jumlah profil, dan berapa proxy yang
+/// kredensialnya diredaksi (supaya UI bisa memberi tahu jujur).
+#[derive(Debug, Clone, Serialize)]
+struct ExportResult {
+    file_name: String,
+    profile_count: usize,
+    redacted_count: usize,
+}
+
+/// Ekspor profil + pengaturan ke file JSON di folder Downloads:
+/// `{app, schema_version, exported_at, settings:{theme, language},
+/// profiles:[{name, label, country, proxy_url}]}`. Proxy diekspor
+/// TANPA kredensial (`proxy_export`); sesi login, password, dan
+/// kode/serial supporter tidak pernah ikut. Ditulis Rust (bukan
+/// unduhan blob frontend) karena handler unduhan hanya terpasang di
+/// webview profil/popup, bukan webview utama — file di Downloads
+/// adalah jalur yang pasti tersimpan di semua OS. Nama file unik,
+/// tidak menimpa ekspor lama.
+#[tauri::command]
+fn export_profiles(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    theme: String,
+    language: String,
+    exported_at: String,
+) -> Result<ExportResult, String> {
+    // Pengaturan dari frontend divalidasi allowlist; nilai asing
+    // jatuh ke default, bukan ikut tertulis apa adanya.
+    let theme = if matches!(
+        theme.as_str(),
+        "pine" | "warm-paper" | "midnight-violet" | "mono-ink"
+    ) {
+        theme
+    } else {
+        "pine".to_string()
+    };
+    let language = if language == "id" { "id" } else { "en" }.to_string();
+    let exported_at = exported_at.trim();
+    if exported_at.is_empty()
+        || exported_at.chars().count() > 64
+        || exported_at.chars().any(|c| c.is_control())
+    {
+        return Err(err_code("export_invalid"));
+    }
+    let profiles = store.snapshot();
+    let mut redacted_count = 0_usize;
+    let exported: Vec<serde_json::Value> = profiles
+        .iter()
+        .map(|profile| {
+            let (proxy_url, redacted) = proxy_export(&profile.proxy_url);
+            if redacted {
+                redacted_count += 1;
+            }
+            serde_json::json!({
+                "name": profile.name,
+                "label": profile.proxy_label,
+                "country": profile.proxy_country,
+                "proxy_url": proxy_url,
+            })
+        })
+        .collect();
+    let document = serde_json::json!({
+        "app": "rustiverse",
+        "schema_version": 1,
+        "exported_at": exported_at,
+        "settings": { "theme": theme, "language": language },
+        "profiles": exported,
+    });
+    let text =
+        serde_json::to_string_pretty(&document).map_err(|e| err_code_detail("export_write", e))?;
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| err_code_detail("export_write", e))?;
+    fs::create_dir_all(&dir).map_err(|e| err_code_detail("export_write", e))?;
+    let stamp: String = exported_at
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(15)
+        .collect();
+    let base = if stamp.is_empty() {
+        "rustiverse-profiles.json".to_string()
+    } else {
+        format!("rustiverse-profiles-{stamp}.json")
+    };
+    let file_name = unique_download_name(&base, |name| dir.join(name).exists());
+    fs::write(dir.join(&file_name), text).map_err(|e| err_code_detail("export_write", e))?;
+    Ok(ExportResult {
+        file_name,
+        profile_count: profiles.len(),
+        redacted_count,
+    })
+}
+
+/// Simpan zoom satu profil (persisten di profiles.json) dan terapkan
+/// langsung ke webview profil + popup-nya bila hidup. Nilai di luar
+/// 0.5..=2.0 / tidak finite ditolak sebagai 100% oleh
+/// `sanitize_zoom`; yang dikembalikan nilai yang benar-benar dipakai.
+#[tauri::command]
+fn set_profile_zoom(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    id: String,
+    zoom: f64,
+) -> Result<f64, String> {
+    let zoom = sanitize_zoom(zoom);
+    {
+        let mut profiles = store.profiles.lock().expect("kunci profil");
+        let Some(pos) = profiles.iter().position(|p| p.id == id) else {
+            return Err(err_code("profile_not_found"));
+        };
+        // Mutasi salinan dulu, simpan, baru ganti state di memori
+        // (pola update_profile_route).
+        let mut next = profiles.clone();
+        next[pos].zoom = zoom;
+        store.save(&next)?;
+        *profiles = next;
+    }
+    if let Some(webview) = app.get_webview(&webview_label(&id)) {
+        let _ = webview.set_zoom(zoom);
+    }
+    if let Some(webview) = app.get_webview(&popup_label(&id)) {
+        let _ = webview.set_zoom(zoom);
+    }
+    Ok(zoom)
+}
+
 /// Simpan bahasa UI dari frontend (persistensi localStorage di sana)
 /// untuk judul jendela halaman katalog. Nilai selain "id" dianggap
 /// English (default). Tidak menyentuh webview profil sama sekali.
@@ -2532,6 +2736,8 @@ pub fn run() {
             set_skill_mode,
             set_overlay_mode,
             open_external_url,
+            export_profiles,
+            set_profile_zoom,
             set_language
         ])
         .run(tauri::generate_context!())
@@ -2746,6 +2952,41 @@ mod tests {
     }
 
     #[test]
+    fn proxy_export_strips_all_credentials() {
+        assert_eq!(
+            proxy_export("socks5://user:secret@proxy.example:1080"),
+            ("socks5://proxy.example:1080".to_string(), true)
+        );
+        assert_eq!(
+            proxy_export("http://user@proxy.example:8080"),
+            ("http://proxy.example:8080".to_string(), true)
+        );
+        assert_eq!(
+            proxy_export("socks5://user:secret@[::1]:1080"),
+            ("socks5://[::1]:1080".to_string(), true)
+        );
+        assert_eq!(
+            proxy_export("http://proxy.example:8080"),
+            ("http://proxy.example:8080".to_string(), false)
+        );
+        assert_eq!(proxy_export(""), (String::new(), false));
+        // Rusak: diekspor kosong + ditandai teredaksi, tidak bocor.
+        assert_eq!(proxy_export("://user:secret@"), (String::new(), true));
+    }
+
+    #[test]
+    fn zoom_sanitized_to_ui_range() {
+        assert_eq!(sanitize_zoom(1.0), 1.0);
+        assert_eq!(sanitize_zoom(0.5), 0.5);
+        assert_eq!(sanitize_zoom(2.0), 2.0);
+        assert_eq!(sanitize_zoom(1.25), 1.25);
+        assert_eq!(sanitize_zoom(0.1), 1.0);
+        assert_eq!(sanitize_zoom(3.0), 1.0);
+        assert_eq!(sanitize_zoom(f64::NAN), 1.0);
+        assert_eq!(sanitize_zoom(f64::INFINITY), 1.0);
+    }
+
+    #[test]
     fn proxy_display_masks_password() {
         assert_eq!(
             proxy_display("socks5://user:secret@proxy.example:1080"),
@@ -2794,6 +3035,7 @@ mod tests {
         let profiles: Vec<Profile> =
             serde_json::from_str(r#"[{"id":"rv1","name":"Kerja","created_at_ms":123}]"#).unwrap();
         assert_eq!(profiles[0].proxy_url, "");
+        assert_eq!(profiles[0].zoom, 1.0);
         // profiles.json dengan field lama yang sudah tidak dipakai:
         // field tak dikenal diabaikan serde, profil + proxy tetap utuh.
         let profiles: Vec<Profile> = serde_json::from_str(

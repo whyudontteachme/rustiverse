@@ -408,7 +408,7 @@ button:focus-visible, input:focus-visible {
 }
 .tool.wide { padding: 0 .8rem; font-size: .88rem; font-weight: 700; }
 .tool:hover { border-color: var(--accent); color: var(--accent-deep); }
-.active-name { color: var(--accent-deep); }
+.active-name { color: var(--accent-deep); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Bar tab popup: tinggi 40px, harus sama dengan POPUP_BAR_HEIGHT di Rust. */
 .popup-bar {
   height: 40px;
@@ -991,6 +991,77 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
   color: var(--modal-text);
 }
 .supporter-honest { font-size: .85rem; line-height: 1.5; }
+
+/* Tier Unlimited: form kode + ajakan donasi disembunyikan, status
+   ter-redeem jujur yang tampil. Tier Supporter: catatan naik tier. */
+.supporter-redeemed {
+  background: var(--notice-bg);
+  border: 1px solid var(--notice-border);
+  color: var(--modal-text);
+  border-radius: var(--radius);
+  padding: .65rem .8rem;
+  font-size: .9rem;
+  line-height: 1.5;
+  margin: 0 0 .9rem;
+}
+.supporter-redeemed[hidden], .supporter-upgrade[hidden],
+.supporter-donate[hidden], .supporter-form[hidden] { display: none; }
+.supporter-upgrade { font-size: .9rem; line-height: 1.5; margin: 0 0 .9rem; }
+
+/* ---------- Update, backup profil, zoom ---------- */
+/* Warna semua dari variabel tema aktif, pola kartu sidebar yang sama. */
+.update-banner {
+  flex: none;
+  border: 1px solid var(--notice-border);
+  border-left: 4px solid var(--accent-soft);
+  background: var(--notice-bg);
+  color: var(--sidebar-text);
+  border-radius: var(--radius);
+  padding: .6rem .75rem;
+  font-size: .86rem;
+  line-height: 1.4;
+}
+.update-banner[hidden] { display: none; }
+.update-banner p { margin: 0 0 .45rem; }
+.update-actions { display: flex; align-items: center; gap: .5rem; }
+.update-actions .notice-close { margin-top: 0; }
+.update-dismiss {
+  margin-left: auto;
+  border: 0; background: none; color: var(--sidebar-muted);
+  font: inherit; cursor: pointer; padding: .2rem .35rem;
+}
+.update-dismiss:hover { color: var(--sidebar-text); }
+.backup-row {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+.backup-btn {
+  border: 1px solid var(--search-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--sidebar-text);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  padding: .3rem .7rem;
+  cursor: pointer;
+}
+.backup-btn:hover { border-color: var(--accent-soft); color: var(--accent-soft); }
+.backup-btn:disabled { opacity: .55; cursor: default; }
+.backup-notice { overflow-wrap: anywhere; }
+.zoom-controls { display: flex; align-items: center; gap: .25rem; }
+.zoom-btn { min-width: 2rem; }
+.zoom-value {
+  min-width: 3.4rem;
+  padding: 0 .45rem;
+  font-size: .82rem;
+  font-weight: 700;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.zoom-controls button:disabled { opacity: .45; cursor: default; }
 
 /* ---------- Halaman Komunitas (GitHub Discussions read-only) ---------- */
 .community-chips { display: flex; flex-wrap: wrap; gap: .45rem; }

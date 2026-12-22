@@ -19,7 +19,9 @@
     "allow-set-skill-mode",
     "allow-set-overlay-mode",
     "allow-open-external-url",
-    "allow-set-language"
+    "allow-set-language",
+    "allow-export-profiles",
+    "allow-set-profile-zoom"
   ],
   "webviews": [
     "main"

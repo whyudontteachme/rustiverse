@@ -84,11 +84,31 @@
          hilang sendiri setelah beberapa detik. -->
     <div id="download-toast" class="download-toast" role="status" hidden></div>
 
+    <!-- Pemberitahuan update: tampil hanya bila rilis GitHub lebih
+         baru dari versi terpasang (cek sopan, cache 24 jam, tanpa
+         auto-install); tombol membuka unduhan di browser sistem. -->
+    <div id="update-banner" class="update-banner" role="status" hidden>
+      <p id="update-text"></p>
+      <div class="update-actions">
+        <button id="update-download" class="notice-close" type="button"
+                data-i18n="updateDownload">Download update ↗</button>
+        <button id="update-dismiss" class="update-dismiss" type="button"
+                aria-label="Dismiss update notice" data-i18n-aria="updateDismiss">✕</button>
+      </div>
+    </div>
+
     <div class="spacer"></div>
 
     <p class="note" data-i18n-html="securityNoteHtml"><span class="mono">Login security</span> — no
     password form of our own; you only log in on the official muse.ai,
     and each profile's session stays separate on this computer.</p>
+    <div class="backup-row" role="group" aria-label="Profiles backup" data-i18n-aria="backupLabel">
+      <span class="mono lang-label" data-i18n="backupLabel">Profiles backup</span>
+      <button id="export-profiles" class="backup-btn" type="button" data-i18n="exportProfiles">Export profiles</button>
+      <button id="import-profiles" class="backup-btn" type="button" data-i18n="importProfiles">Import profiles</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div id="backup-notice" class="download-toast backup-notice" role="status" hidden></div>
     <div class="supporter-row">
       <span id="supporter-badge" class="supporter-badge" hidden></span>
       <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
@@ -136,6 +156,14 @@
       <button id="skill-back" class="tool wide" title="Back to the Muse profile"
               data-i18n="backToProfile" data-i18n-title="backToProfileTitle" hidden>‹ Back to profile</button>
       <span class="spacer"></span>
+      <div class="zoom-controls" role="group" aria-label="Profile zoom" data-i18n-aria="zoomLabel">
+        <button id="zoom-out" class="tool zoom-btn" type="button" title="Zoom out (Ctrl+-)"
+                aria-label="Zoom out (Ctrl+-)" data-i18n-title="zoomOut" data-i18n-aria="zoomOut">−</button>
+        <button id="zoom-reset" class="tool zoom-value" type="button" title="Reset zoom to 100% (Ctrl+0)"
+                aria-label="Reset zoom to 100% (Ctrl+0)" data-i18n-title="zoomReset" data-i18n-aria="zoomReset">100%</button>
+        <button id="zoom-in" class="tool zoom-btn" type="button" title="Zoom in (Ctrl++)"
+                aria-label="Zoom in (Ctrl++)" data-i18n-title="zoomIn" data-i18n-aria="zoomIn">+</button>
+      </div>
       <button id="quick-open" class="tool wide" type="button"
               title="Switch account (Ctrl+K)" data-i18n="quickOpen"
               data-i18n-title="quickOpenTitle">Switch account · Ctrl+K</button>
@@ -417,7 +445,9 @@
       <span class="supporter-tier-accounts" data-i18n="supporterTierUnlimitedAccounts">No account limit</span>
     </div>
   </div>
-  <p data-i18n="supporterDonateText">How it works: 1) Make a voluntary donation of at least Rp10.000 via Saweria to support this open-source project. 2) Send your donation proof to Telegram @btwpay_id. 3) You receive a supporter code as a thank-you — enter it below. Donation and Telegram links open in your system browser, outside every Muse profile.</p>
+  <p id="supporter-redeemed" class="supporter-redeemed" role="status" hidden></p>
+  <p id="supporter-upgrade" class="supporter-upgrade" hidden></p>
+  <p id="supporter-donate-text" data-i18n="supporterDonateText">How it works: 1) Make a voluntary donation of at least Rp10.000 via Saweria to support this open-source project. 2) Send your donation proof to Telegram @btwpay_id. 3) You receive a supporter code as a thank-you — enter it below. Donation and Telegram links open in your system browser, outside every Muse profile.</p>
   <div class="supporter-donate">
     <button id="supporter-donate-saweria" class="btn" type="button" data-i18n="supporterDonateSaweria">Donate via Saweria ↗</button>
     <button id="supporter-telegram" class="btn" type="button" data-i18n="supporterTelegram">Telegram @btwpay_id ↗</button>

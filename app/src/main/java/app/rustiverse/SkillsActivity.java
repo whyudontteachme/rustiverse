@@ -23,7 +23,6 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
@@ -162,6 +161,8 @@ public class SkillsActivity extends Activity {
     private ProgressBar stateProgress;
     private Button stateRetry;
     private Button moreButton;
+    private LinearLayout stateFooter;
+    private LinearLayout moreFooter;
     private SkillAdapter adapter;
 
     private Catalog catalog;                       // null = belum ada data
@@ -194,8 +195,11 @@ public class SkillsActivity extends Activity {
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
         int pad = Theme.dp(this, 20);
-        controls.setPadding(pad, Theme.dp(this, 16), pad, Theme.dp(this, 4));
-        root.addView(controls);
+        // Kontrol jadi header ListView (di bawah) supaya seluruh halaman
+        // scroll sebagai satu kesatuan. Dulu kontrol tetap di root dan
+        // daftar skill cuma kebagian celah kecil di bawahnya, sehingga
+        // terasa tidak bisa scroll dan kartu tertutup tombol Show More.
+        controls.setPadding(0, Theme.dp(this, 16), 0, Theme.dp(this, 4));
 
         TextView intro = text(Strings.t(this, "skills_intro"), 14, theme.muted, false);
         intro.setLineSpacing(0, 1.25f);
@@ -301,28 +305,22 @@ public class SkillsActivity extends Activity {
         statusLabel.setPadding(0, Theme.dp(this, 12), 0, Theme.dp(this, 2));
         controls.addView(statusLabel);
 
-        FrameLayout frame = new FrameLayout(this);
-        root.addView(frame, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
+        // Satu ListView untuk seluruh halaman: kontrol = header,
+        // keadaan kosong/loading dan Show More = footer. Semuanya
+        // scroll bersama sampai kartu terakhir.
         listView = new ListView(this);
         listView.setDivider(null);
         listView.setDividerHeight(Theme.dp(this, 12));
         listView.setPadding(pad, Theme.dp(this, 10), pad, Theme.dp(this, 16));
         listView.setClipToPadding(false);
         listView.setBackgroundColor(theme.bg);
-        adapter = new SkillAdapter();
-        listView.setAdapter(adapter);
-        listView.setOnItemClickListener((parent, view, position, id) -> {
-            if (position < filtered.size()) showSkillDetail(filtered.get(position));
-        });
-        frame.addView(listView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(listView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         stateBox = new LinearLayout(this);
         stateBox.setOrientation(LinearLayout.VERTICAL);
         stateBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        stateBox.setPadding(pad, Theme.dp(this, 32), pad, Theme.dp(this, 32));
+        stateBox.setPadding(0, Theme.dp(this, 32), 0, Theme.dp(this, 32));
         stateProgress = new ProgressBar(this);
         stateBox.addView(stateProgress);
         stateText = text("", 15, theme.muted, false);
@@ -336,20 +334,32 @@ public class SkillsActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, Theme.dp(this, 48));
         retryParams.topMargin = Theme.dp(this, 16);
         stateBox.addView(stateRetry, retryParams);
-        frame.addView(stateBox, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        stateFooter = new LinearLayout(this);
+        stateFooter.setOrientation(LinearLayout.VERTICAL);
+        stateFooter.addView(stateBox, matchWrap());
 
         moreButton = secondaryButton(Strings.t(this, "show_more"));
         moreButton.setOnClickListener(v -> {
             visibleCount += PAGE_SIZE;
             refreshListUi();
         });
-        LinearLayout.LayoutParams moreParams = matchWrap();
-        moreParams.leftMargin = pad;
-        moreParams.rightMargin = pad;
-        moreParams.bottomMargin = Theme.dp(this, 16);
-        moreParams.height = Theme.dp(this, 52);
-        root.addView(moreButton, moreParams);
+        moreFooter = new LinearLayout(this);
+        moreFooter.setOrientation(LinearLayout.VERTICAL);
+        moreFooter.setPadding(0, Theme.dp(this, 4), 0, Theme.dp(this, 16));
+        moreFooter.addView(moreButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Theme.dp(this, 52)));
+
+        listView.addHeaderView(controls, null, false);
+        listView.addFooterView(stateFooter, null, false);
+        listView.addFooterView(moreFooter, null, false);
+        adapter = new SkillAdapter();
+        listView.setAdapter(adapter);
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            int index = position - listView.getHeaderViewsCount();
+            if (index >= 0 && index < filtered.size()) {
+                showSkillDetail(filtered.get(index));
+            }
+        });
 
         setContentView(root);
         refreshListUi();
@@ -899,6 +909,18 @@ public class SkillsActivity extends Activity {
         refreshListUi();
     }
 
+    /** Footer ListView yang GONE bisa menyisakan ruang kosong; nolkan tingginya. */
+    private void setFooterVisible(LinearLayout footer, boolean visible) {
+        if (footer == null) return;
+        footer.setVisibility(visible ? View.VISIBLE : View.GONE);
+        ViewGroup.LayoutParams params = footer.getLayoutParams();
+        if (params != null) {
+            params.height = visible
+                    ? ViewGroup.LayoutParams.WRAP_CONTENT : 0;
+            footer.setLayoutParams(params);
+        }
+    }
+
     private void refreshListUi() {
         if (adapter == null) return;
         refreshTabs();
@@ -924,8 +946,7 @@ public class SkillsActivity extends Activity {
         }
 
         boolean empty = filtered.isEmpty();
-        listView.setVisibility(empty ? View.GONE : View.VISIBLE);
-        stateBox.setVisibility(empty ? View.VISIBLE : View.GONE);
+        setFooterVisible(stateFooter, empty);
         if (empty) {
             if (catalog == null && loading) {
                 stateProgress.setVisibility(View.VISIBLE);
@@ -945,7 +966,7 @@ public class SkillsActivity extends Activity {
         }
 
         int remaining = filtered.size() - shown;
-        moreButton.setVisibility(remaining > 0 ? View.VISIBLE : View.GONE);
+        setFooterVisible(moreFooter, remaining > 0);
         if (remaining > 0) {
             moreButton.setText(Strings.f(this, "show_more_remaining",
                     formatCount(remaining)));

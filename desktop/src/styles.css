@@ -543,7 +543,10 @@ button:focus-visible, input:focus-visible {
   flex-direction: column;
   gap: .8rem;
   padding: 1.4rem 1.6rem 1rem;
-  overflow: hidden;
+  /* Seluruh halaman scroll sebagai satu kesatuan; kontrol tidak
+     mengunci daftar skill ke sisa ruang kecil di jendela pendek. */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .skill-page[hidden] { display: none; }
 .skill-head {
@@ -602,7 +605,7 @@ button:focus-visible, input:focus-visible {
   padding: .7rem .85rem;
   font-size: .92rem;
 }
-.skill-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: .2rem; }
+.skill-scroll { flex: none; padding-right: .2rem; }
 .skill-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));

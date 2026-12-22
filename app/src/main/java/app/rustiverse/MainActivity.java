@@ -864,7 +864,7 @@ public class MainActivity extends Activity {
     /**
      * Dialog edit kuota & rute: slider +
      * input persen, tanggal reset, kuota ekstra, tombol Check quota
-     * (popup muse.ai/settings profil itu), kolom proxy+label+negara,
+     * (popup muse.ai/subscriptions profil itu), kolom proxy+label+negara,
      * peringatan fail-closed + batasan process-wide Android, tombol
      * Test IP (popup ipapi.co). Check quota/Test IP menyimpan dulu
      * (tervalidasi) supaya rute proxy terbaru yang benar-benar dites,
@@ -1091,7 +1091,7 @@ public class MainActivity extends Activity {
                     extraInput, proxyInput, proxyLabelInput, proxyCountryInput)) {
                 dialog.dismiss();
                 refreshList();
-                openProfile(p, "https://muse.ai/settings");
+                openProfile(p, "https://muse.ai/subscriptions");
             }
         });
         testIp.setOnClickListener(v -> {

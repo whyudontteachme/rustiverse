@@ -680,9 +680,9 @@ final class Strings {
                 "%1$s \u2014 kuota & jalur");
         put("quota_dialog_sub",
                 "Quota is typed in by you; \u201cCheck quota\u201d opens this "
-                        + "profile's muse.ai settings page in a popup tab.",
+                        + "profile's muse.ai subscription settings page in a popup tab.",
                 "Kuota diisi manual olehmu; \u201cCek kuota\u201d membuka "
-                        + "halaman pengaturan muse.ai profil ini di tab popup.");
+                        + "halaman pengaturan langganan muse.ai profil ini di tab popup.");
         put("remaining_quota_label", "REMAINING QUOTA", "SISA KUOTA");
         put("quota_set_checkbox", "Set remaining quota", "Isi sisa kuota");
         put("weekly_reset_label", "WEEKLY RESET", "RESET MINGGUAN");

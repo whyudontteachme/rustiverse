@@ -45,7 +45,7 @@ const THEMES = ["pine", "warm-paper", "midnight-violet", "mono-ink"];
 // Tujuan tab popup modal kuota/rute; allowlist persisnya divalidasi
 // ulang di Rust (open_profile_popup_url), frontend tidak bisa
 // membuka alamat bebas di sesi profil.
-const CHECK_QUOTA_URL = "https://muse.ai/settings";
+const CHECK_QUOTA_URL = "https://muse.ai/subscriptions";
 // URL donasi resmi (satu-satunya tempat). Ko-fi belum punya link
 // asli, jadi tidak ada tombol Ko-fi di UI sampai linknya ada.
 const SUPPORTER_SAWERIA_URL = "https://saweria.co/whyudontteachme";
@@ -283,7 +283,7 @@ custom skill with license and source attribution.`,
     quotaRouteTitle: "Quota & route for profile {name}",
     quotaKicker: "Quota & route",
     quotaDialogTitle: `{name} — quota & route`,
-    quotaDialogSub: `Quota is typed in by you; "Check quota" opens this profile's muse.ai settings page in a popup tab.`,
+    quotaDialogSub: `Quota is typed in by you; "Check quota" opens this profile's muse.ai subscription settings page in a popup tab.`,
     remainingQuota: "Remaining quota",
     clearQuota: "Clear",
     weeklyReset: "Weekly reset",
@@ -583,7 +583,7 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     quotaRouteTitle: "Kuota & rute profil {name}",
     quotaKicker: "Kuota & rute",
     quotaDialogTitle: `{name} — kuota & rute`,
-    quotaDialogSub: `Kuota diisi sendiri olehmu; "Cek kuota" membuka halaman pengaturan muse.ai profil ini di tab popup.`,
+    quotaDialogSub: `Kuota diisi sendiri olehmu; "Cek kuota" membuka halaman pengaturan langganan muse.ai profil ini di tab popup.`,
     remainingQuota: "Sisa kuota",
     clearQuota: "Kosongkan",
     weeklyReset: "Reset mingguan",

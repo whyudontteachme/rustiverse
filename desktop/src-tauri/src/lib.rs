@@ -2450,7 +2450,7 @@ mod tests {
 
     #[test]
     fn profile_popup_url_allowlist_only() {
-        assert!(validate_profile_popup_url("https://muse.ai/settings").is_ok());
+        assert!(validate_profile_popup_url("https://muse.ai/subscriptions").is_ok());
         assert!(validate_profile_popup_url("https://ipapi.co/json/").is_ok());
         for text in [
             "https://muse.ai/",

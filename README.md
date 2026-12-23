@@ -10,12 +10,28 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.8 (versionCode 25), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.8, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.9 (versionCode 26), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.9, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.9
+
+- **Approval cards render while a Muse profile is in the
+  background.** Inactive Muse tabs are no longer hidden natively
+  (which made the page `visibilityState = hidden` and deferred
+  rendering permission cards until you opened that profile).
+  Desktop parks them offscreen while keeping them visible to the
+  page; Android keeps them visible but transparent and
+  untouchable. External and connector/MCP authorization tabs
+  still hide and pause as before. Minimizing the desktop window
+  still suspends pages to save RAM — a waiting approval shows on
+  restore without a reload.
+- **macOS build follows later** if it does not make this release
+  (GitHub's macOS runners often cancel the job in the queue);
+  Windows, Linux, and Android are complete.
 
 ## What's new in v1.0.8
 

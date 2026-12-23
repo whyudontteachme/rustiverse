@@ -10,12 +10,35 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.3 (versionCode 20), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.3, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.4 (versionCode 21), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.4, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.4
+
+- **macOS build follows later.** Like v1.0.3, the macOS installer is
+  not in this release yet because GitHub's macOS runners keep
+  cancelling the job in the queue; it will be added when the build
+  gets through. Windows, Linux, and Android are complete.
+- **Per-profile tabs (desktop + Android).** Each profile now has its
+  own tab bar: the first tab is that profile's muse.ai and cannot be
+  closed, external links and connector popups open as real tabs, and
+  switching profiles swaps the whole tab set without reloading. All
+  tabs share the owning profile's session, proxy, and zoom, so a
+  connector/MCP OAuth callback returns to the profile that started
+  it and the authorization tab closes itself. Desktop allows up to
+  8 tabs per profile (Ctrl/Cmd+T/W/Tab shortcuts); Android up to 5,
+  with older tabs sleeping to save RAM.
+- **Toastr-style toasts (desktop).** Export/import, download, and
+  profile-error notices are now floating toasts that dismiss
+  themselves or with the ✕ button, instead of sticking in the
+  sidebar.
+- **Locked profile delete retried.** Deleting a profile whose
+  session folder is still locked by the webview now retries for a
+  few seconds instead of failing right away.
 
 ## What's new in v1.0.3
 

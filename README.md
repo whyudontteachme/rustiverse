@@ -19,11 +19,9 @@ separate profiles for you to sign in to.
 
 ## What's new in v1.0.7
 
-- **macOS build follows later.** Like v1.0.3-v1.0.6, the macOS
-  installer is not in this release yet because GitHub's macOS
-  runners keep cancelling the job in the queue; it will be added
-  when the build gets through. Windows, Linux, and Android are
-  complete.
+- **macOS build included.** After several releases where
+  GitHub's macOS runners kept cancelling the job in the queue,
+  the universal macOS installer made it into this release.
 - **Suspend on minimize (Windows desktop).** Minimizing the
   window suspends the profile/tab WebViews with WebView2's
   official TrySuspend and lowers their memory target, so RAM

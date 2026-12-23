@@ -24,6 +24,8 @@ fn main() {
             "open_external_url",
             "export_profiles",
             "set_profile_zoom",
+            "get_memory_settings",
+            "set_memory_settings",
             "set_language",
         ]),
     ))

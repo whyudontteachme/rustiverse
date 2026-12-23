@@ -24,7 +24,9 @@
     "allow-open-external-url",
     "allow-set-language",
     "allow-export-profiles",
-    "allow-set-profile-zoom"
+    "allow-set-profile-zoom",
+    "allow-get-memory-settings",
+    "allow-set-memory-settings"
   ],
   "webviews": [
     "main"

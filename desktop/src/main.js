@@ -336,6 +336,9 @@ const STRINGS = {
     tabSleepingBadge: "sleeping",
     tabSleepingTitle: "Sleeping to save memory — click to reload. Draft and scroll aren't kept.\n{url}",
     tabSleepingAria: "Tab {label}, sleeping, click to reload",
+    settingsOpen: "⚙ Settings",
+    settingsTitle: "⚙ Settings",
+    settingsHint: "Floating panel — close it to get back to the roomy account list.",
     memoryLabel: "Memory saver",
     memorySaving: "Saver",
     memoryBalanced: "Balanced",
@@ -668,6 +671,9 @@ custom skill with license and source attribution.`,
     tabSleepingBadge: "tidur",
     tabSleepingTitle: "Tidur untuk hemat RAM — klik untuk memuat ulang. Draft dan scroll tidak dipertahankan.\n{url}",
     tabSleepingAria: "Tab {label}, tidur, klik untuk memuat ulang",
+    settingsOpen: "⚙ Pengaturan",
+    settingsTitle: "⚙ Pengaturan",
+    settingsHint: "Panel melayang — tutup untuk kembali ke daftar akun yang lega.",
     memoryLabel: "Hemat RAM",
     memorySaving: "Hemat",
     memoryBalanced: "Seimbang",
@@ -1099,6 +1105,9 @@ const quickAddEl = document.getElementById("quick-add");
 const quickOpenEl = document.getElementById("quick-open");
 const memoryTabMinutesEl = document.getElementById("memory-tab-minutes");
 const memoryProfileMinutesEl = document.getElementById("memory-profile-minutes");
+const settingsOpenEl = document.getElementById("settings-open");
+const settingsPanelEl = document.getElementById("settings-panel");
+const settingsCloseEl = document.getElementById("settings-close");
 
 let profiles = [];
 let tabState = null; // { profile_id, active_tab_id, tabs[] } profil aktif dari Rust
@@ -1217,7 +1226,39 @@ function dismissToast(entry) {
   setTimeout(() => entry.el.remove(), 180);
 }
 
+function toastContentKey(kind, render) {
+  try {
+    const content = render();
+    const title = typeof content === "string" ? "" : content.title || "";
+    const text = typeof content === "string" ? content : content.text || "";
+    return `${kind}\n${title}\n${text}`;
+  } catch {
+    return null;
+  }
+}
+
 function showToast(kind, render, options = {}) {
+  // Dedupe: toast yang sama persis (kind + isi ter-render) tidak
+  // ditumpuk; yang sudah tampil diperbarui render + timernya. Ini
+  // mencegah error berulang (mis. ACL) memenuhi stack.
+  const dedupeKey = toastContentKey(kind, render);
+  if (dedupeKey) {
+    const existing = toasts.find((entry) => !entry.dismissed
+      && entry.dedupeKey === dedupeKey);
+    if (existing) {
+      existing.render = render;
+      if (options.action && !existing.action) {
+        // Toast lama tanpa tombol aksi: buat baru supaya aksi muncul.
+      } else {
+        existing.timeout = options.timeout !== undefined
+          ? options.timeout : TOAST_TIMEOUTS[kind] || TOAST_TIMEOUTS.info;
+        existing.remaining = existing.timeout;
+        renderToast(existing);
+        scheduleToast(existing);
+        return existing;
+      }
+    }
+  }
   while (toasts.length >= TOAST_MAX) {
     dismissToast(toasts.find((item) => item.timeout > 0) || toasts[0]);
   }
@@ -1253,13 +1294,14 @@ function showToast(kind, render, options = {}) {
   const timeout = options.timeout !== undefined
     ? options.timeout : TOAST_TIMEOUTS[kind] || TOAST_TIMEOUTS.info;
   const entry = {
-    id: ++toastSeq, kind, render, el, titleEl, textEl, closeEl,
+    id: ++toastSeq, kind, render, dedupeKey, el, titleEl, textEl, closeEl,
     progressEl, actionEl, action: options.action || null,
     timeout, remaining: timeout, timer: null, startedAt: 0,
     dismissed: false,
     update(nextKind, nextRender, nextTimeout) {
       entry.kind = nextKind;
       entry.render = nextRender;
+      entry.dedupeKey = toastContentKey(nextKind, nextRender);
       entry.el.className = `toast toast-${nextKind}`;
       entry.el.setAttribute("role", nextKind === "error" ? "alert" : "status");
       iconEl.textContent = nextKind === "success" ? "✓" : nextKind === "error" ? "!" : "i";
@@ -1660,6 +1702,46 @@ async function setOverlay(visible) {
     showError(() => backendErrorText(e));
   }
 }
+
+// ---------- Panel Settings melayang ----------
+// Default sembunyi; Export/Import, Memory Saver, tema, bahasa, dan
+// catatan login security tinggal di sini supaya daftar profil dapat
+// tempat utama di sidebar. Panel melayang di atas area konten, jadi
+// webview anak disembunyikan Rust selama terbuka (set_overlay_mode,
+// sama seperti modal) dan tampil lagi tanpa reload saat ditutup.
+let settingsOpen = false;
+
+async function setSettingsOpen(open, { focus = true } = {}) {
+  if (settingsOpen === open) return;
+  settingsOpen = open;
+  settingsPanelEl.hidden = !open;
+  settingsOpenEl.setAttribute("aria-expanded", open ? "true" : "false");
+  await setOverlay(open);
+  if (focus) {
+    if (open) settingsCloseEl.focus();
+    else settingsOpenEl.focus();
+  }
+}
+
+settingsOpenEl.addEventListener("click", () => {
+  setSettingsOpen(!settingsOpen);
+});
+settingsCloseEl.addEventListener("click", () => setSettingsOpen(false));
+// Klik di luar panel + tombol gear = tutup. Klik di dalam panel
+// (termasuk select Memory Saver) tidak menutup.
+document.addEventListener("click", (event) => {
+  if (!settingsOpen) return;
+  if (settingsPanelEl.contains(event.target)
+      || settingsOpenEl.contains(event.target)) return;
+  setSettingsOpen(false, { focus: false });
+});
+document.addEventListener("keydown", (event) => {
+  if (settingsOpen && event.key === "Escape"
+      && !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    setSettingsOpen(false);
+  }
+});
 
 // ---------- Quick switcher Ctrl+K (di atas chat) ----------
 // Overlay frontend lokal; webview profil disembunyikan Rust selama
@@ -3782,12 +3864,11 @@ function applyLanguage() {
   for (const el of document.querySelectorAll("[data-i18n-placeholder]")) {
     el.placeholder = t(el.dataset.i18nPlaceholder);
   }
-  document.getElementById("lang-en").setAttribute(
-    "aria-pressed", lang === "en" ? "true" : "false"
-  );
-  document.getElementById("lang-id").setAttribute(
-    "aria-pressed", lang === "id" ? "true" : "false"
-  );
+  for (const btn of document.querySelectorAll("[data-lang-choice]")) {
+    btn.setAttribute(
+      "aria-pressed", btn.dataset.langChoice === lang ? "true" : "false"
+    );
+  }
   // Teks dinamis dari state yang sudah ada (tanpa invoke ulang).
   renderProfiles();
   applyThemeTitles();
@@ -3846,8 +3927,9 @@ function setLanguage(next) {
   invoke("set_language", { lang }).catch(() => {});
 }
 
-document.getElementById("lang-en").addEventListener("click", () => setLanguage("en"));
-document.getElementById("lang-id").addEventListener("click", () => setLanguage("id"));
+for (const btn of document.querySelectorAll("[data-lang-choice]")) {
+  btn.addEventListener("click", () => setLanguage(btn.dataset.langChoice));
+}
 
 // ---------- Tema shell ----------
 // Hanya frontend lokal yang berubah (data-theme di <html> + CSS

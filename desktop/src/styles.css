@@ -242,7 +242,10 @@ body {
 }
 
 #profiles {
-  flex: 1; min-height: 3rem;
+  /* Daftar profil tempat utama sidebar: flex penuh + minimum layak
+     (pengaturan pindah ke panel Settings melayang, jadi tidak ada
+     lagi yang menjepit daftar akun sampai sebaris). */
+  flex: 1; min-height: 10rem;
   display: flex; flex-direction: column; gap: .18rem;
   overflow-y: auto; overflow-x: hidden;
   scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent;
@@ -1396,4 +1399,77 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
   color: var(--sidebar-faint);
   font-size: .68rem;
   line-height: 1.4;
+}
+
+/* ---------- Panel Settings melayang ---------- */
+/* Default sembunyi. Melayang di samping sidebar di atas area konten;
+   webview anak disembunyikan Rust selama terbuka (set_overlay_mode),
+   jadi panel tidak tertutup native webview dan chat tampil lagi
+   tanpa reload saat panel ditutup. Warna dari variabel tema aktif. */
+.settings-open {
+  margin-left: auto;
+  flex: none;
+  border: 1px solid var(--search-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--sidebar-text);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 700;
+  padding: .28rem .7rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.settings-open:hover, .settings-open[aria-expanded="true"] {
+  border-color: var(--accent-soft);
+  color: var(--accent-soft);
+}
+.settings-panel {
+  position: fixed;
+  left: calc(var(--sidebar-width) + .7rem);
+  bottom: .8rem;
+  z-index: 40;
+  width: min(21rem, calc(100vw - var(--sidebar-width) - 1.4rem));
+  max-height: calc(100vh - 1.6rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+  display: flex;
+  flex-direction: column;
+  gap: .8rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text);
+  box-shadow: 6px 6px 0 var(--shadow);
+  animation: dialog-in .16s ease-out;
+}
+.settings-panel[hidden] { display: none; }
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+}
+.settings-head h3 { margin: 0; font-size: 1.05rem; }
+.settings-close {
+  border: 0;
+  background: none;
+  color: var(--sidebar-muted);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  padding: .2rem .4rem;
+}
+.settings-close:hover { color: var(--sidebar-text); }
+.settings-hint {
+  margin: -.45rem 0 0;
+  color: var(--sidebar-muted);
+  font-size: .8rem;
+  line-height: 1.4;
+}
+.settings-panel .note { border-top: 1px solid var(--sidebar-divider); }
+@media (prefers-reduced-motion: reduce) {
+  .settings-panel { animation: none; }
 }

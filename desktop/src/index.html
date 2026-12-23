@@ -77,20 +77,33 @@
       </div>
     </div>
 
-    <div class="spacer"></div>
-
-    <p class="note" data-i18n-html="securityNoteHtml"><span class="mono">Login security</span> — no
-    password form of our own; you only log in on the official muse.ai,
-    and each profile's session stays separate on this computer.</p>
+    <div class="supporter-row">
+      <span id="supporter-badge" class="supporter-badge" hidden></span>
+      <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
+      <button id="settings-open" class="settings-open" type="button"
+              aria-expanded="false" aria-controls="settings-panel"
+              data-i18n="settingsOpen">⚙ Settings</button>
+    </div>
+    <!-- Panel Settings melayang (default sembunyi): Export/Import,
+         Memory Saver, tema, bahasa, catatan login security pindah ke
+         sini supaya daftar profil dapat tempat utama di sidebar.
+         Dibuka tombol gear, ditutup gear lagi/Escape/klik luar;
+         webview anak disembunyikan Rust selama panel terbuka
+         (set_overlay_mode, sama seperti modal) karena panel melayang
+         di atas area konten. -->
+    <section id="settings-panel" class="settings-panel" hidden
+             role="dialog" aria-labelledby="settings-title">
+      <div class="settings-head">
+        <h3 id="settings-title" data-i18n="settingsTitle">⚙ Settings</h3>
+        <button id="settings-close" class="settings-close" type="button"
+                aria-label="Close" data-i18n-aria="close">✕</button>
+      </div>
+      <p class="settings-hint" data-i18n="settingsHint">Floating panel — close it to get back to the roomy account list.</p>
     <div class="backup-row" role="group" aria-label="Profiles backup" data-i18n-aria="backupLabel">
       <span class="mono lang-label" data-i18n="backupLabel">Profiles backup</span>
       <button id="export-profiles" class="backup-btn" type="button" data-i18n="exportProfiles">Export profiles</button>
       <button id="import-profiles" class="backup-btn" type="button" data-i18n="importProfiles">Import profiles</button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
-    </div>
-    <div class="supporter-row">
-      <span id="supporter-badge" class="supporter-badge" hidden></span>
-      <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
     </div>
     <!-- Hemat RAM: mode + ambang menit tidur tab/profil.
          Pengaturan persisten di Rust (memory-settings.json);
@@ -141,11 +154,22 @@
         </button>
       </div>
     </div>
+      <div class="settings-lang">
+      <div class="lang-toggle" role="group" aria-label="Language" data-i18n-aria="languageLabel">
+        <span class="mono lang-label" data-i18n="languageLabel">Language</span>
+        <button data-lang-choice="en" class="lang-btn" type="button" title="English" aria-pressed="true">EN</button>
+        <button data-lang-choice="id" class="lang-btn" type="button" title="Bahasa Indonesia" aria-pressed="false">ID</button>
+      </div>
+      </div>
+    <p class="note" data-i18n-html="securityNoteHtml"><span class="mono">Login security</span> — no
+    password form of our own; you only log in on the official muse.ai,
+    and each profile's session stays separate on this computer.</p>
+    </section>
     <div class="sidebar-foot">
       <div class="lang-toggle" role="group" aria-label="Language" data-i18n-aria="languageLabel">
         <span class="mono lang-label" data-i18n="languageLabel">Language</span>
-        <button id="lang-en" class="lang-btn" type="button" title="English" aria-pressed="true">EN</button>
-        <button id="lang-id" class="lang-btn" type="button" title="Bahasa Indonesia" aria-pressed="false">ID</button>
+        <button id="lang-en" data-lang-choice="en" class="lang-btn" type="button" title="English" aria-pressed="true">EN</button>
+        <button id="lang-id" data-lang-choice="id" class="lang-btn" type="button" title="Bahasa Indonesia" aria-pressed="false">ID</button>
       </div>
       <span class="badge">desktop v1.0.5</span>
     </div>

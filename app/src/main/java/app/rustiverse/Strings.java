@@ -122,6 +122,33 @@ final class Strings {
                 "Jelajahi skill terverifikasi & komunitas, lalu install ke profil "
                         + "Muse pilihanmu.");
         put("community_button", "Community  ›", "Komunitas  ›");
+        put("team_button", "Team  ›", "Tim  ›");
+        put("team_caption",
+                "All profiles as cards: role, activity status, task note.",
+                "Semua profil sebagai kartu: peran, status aktivitas, catatan tugas.");
+        put("team_title", "Profile Team", "Tim Profil");
+        put("team_subtitle", "ALL ACCOUNTS AT A GLANCE",
+                "SEMUA AKUN DALAM SATU PANDANGAN");
+        put("team_intro",
+                "Tap a card to switch to that profile — its session and draft stay intact.",
+                "Ketuk kartu buat pindah ke profil itu — sesi dan draft-nya tetap utuh.");
+        put("team_summary_profiles", "%1$d profiles", "%1$d profil");
+        put("team_summary_active", "%1$d active", "%1$d aktif");
+        put("team_summary_idle", "%1$d idle", "%1$d idle");
+        put("team_summary_sleeping", "%1$d sleeping · saves RAM",
+                "%1$d tidur · hemat RAM");
+        put("team_open", "Open profile →", "Buka profil →");
+        put("team_no_role", "No role yet", "Belum ada peran");
+        put("team_no_task", "No task note", "Belum ada catatan tugas");
+        put("team_empty",
+                "No profiles yet. Add a profile on the main screen first.",
+                "Belum ada profil. Tambah profil di layar utama dulu.");
+        put("team_note",
+                "Status is an app-level page-activity heuristic (active / idle / sleeping) and task notes are filled in by you. Rustiverse does not read chat contents or orchestrate other accounts — each account stays in control of itself.",
+                "Status adalah heuristik aktivitas halaman tingkat aplikasi (aktif / idle / tidur) dan catatan tugas diisi manual olehmu. Rustiverse tidak membaca isi chat dan tidak mengorkestrasi akun lain — tiap akun tetap pegang kendali sendiri.");
+        put("team_back_cd", "Back", "Kembali");
+        put("team_card_cd", "Profile %1$s, tap to open",
+                "Profil %1$s, ketuk untuk membuka");
         put("community_caption",
                 "Ask which skills are worth installing and show your setup. "
                         + "Reading is free; writing uses your GitHub account.",

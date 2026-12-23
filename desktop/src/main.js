@@ -510,6 +510,20 @@ binaries or asking for credentials, then install it as a
 custom skill with license and source attribution.`,
     communityMenu: "Community",
     menuCommunityHint: "discussions",
+    teamMenu: "Team",
+    menuTeamHint: "profiles",
+    teamKicker: "Profile Team",
+    teamTitle: "All your Muse accounts at a glance",
+    teamLede: "Click a card to switch to that profile — its session and draft stay intact.",
+    teamSummaryProfiles: "{count} profiles",
+    teamSummaryActive: "{count} active",
+    teamSummaryIdle: "{count} idle",
+    teamSummarySleeping: "{count} sleeping · saves RAM",
+    teamOpen: "Open profile →",
+    teamNoRole: "No role yet",
+    teamNoTask: "No task note",
+    teamEmpty: "No profiles yet. Add a profile in the left sidebar first.",
+    teamNote: "Status is an app-level page-activity heuristic (active / idle / sleeping) and task notes are filled in by you. Rustiverse does not read chat contents or orchestrate other accounts — each account stays in control of itself.",
     communityKickerPage: "Community",
     communityTitlePage: "Ask, share, show your setup",
     communityLede: "Read freely with no account. To ask or reply you need a free GitHub account — you appear under your own GitHub username, never your Muse profile name or email.",
@@ -852,6 +866,20 @@ unduh-jalankan binary atau minta kredensial, lalu pasang sebagai
 custom skill dengan atribusi lisensi dan sumbernya.`,
     communityMenu: "Komunitas",
     menuCommunityHint: "diskusi",
+    teamMenu: "Tim",
+    menuTeamHint: "profil",
+    teamKicker: "Tim Profil",
+    teamTitle: "Semua akun Muse kamu dalam satu pandangan",
+    teamLede: "Klik kartu buat pindah ke profil itu — sesi dan draft-nya tetap utuh.",
+    teamSummaryProfiles: "{count} profil",
+    teamSummaryActive: "{count} aktif",
+    teamSummaryIdle: "{count} idle",
+    teamSummarySleeping: "{count} tidur · hemat RAM",
+    teamOpen: "Buka profil →",
+    teamNoRole: "Belum ada peran",
+    teamNoTask: "Belum ada catatan tugas",
+    teamEmpty: "Belum ada profil. Tambah profil di sidebar kiri dulu.",
+    teamNote: "Status adalah heuristik aktivitas halaman tingkat aplikasi (aktif / idle / tidur) dan catatan tugas diisi manual olehmu. Rustiverse tidak membaca isi chat dan tidak mengorkestrasi akun lain — tiap akun tetap pegang kendali sendiri.",
     communityKickerPage: "Komunitas",
     communityTitlePage: "Tanya, berbagi, pamer setup",
     communityLede: "Baca bebas tanpa akun. Buat tanya atau balas perlu akun GitHub gratis — kamu tampil dengan username GitHub pilihanmu sendiri, bukan nama atau email profil Muse.",
@@ -1083,6 +1111,11 @@ const profileCountEl = document.getElementById("profile-count");
 const activeNameEl = document.getElementById("active-name");
 const menuSkillEl = document.getElementById("menu-skill");
 const menuCommunityEl = document.getElementById("menu-community");
+const menuTeamEl = document.getElementById("menu-team");
+const teamPageEl = document.getElementById("team-page");
+const teamGridEl = document.getElementById("team-grid");
+const teamSummaryEl = document.getElementById("team-summary");
+const teamEmptyEl = document.getElementById("team-empty");
 const communityPageEl = document.getElementById("community-page");
 const communityStatusEl = document.getElementById("community-status");
 const communityErrorEl = document.getElementById("community-error");
@@ -1136,7 +1169,7 @@ const settingsCloseEl = document.getElementById("settings-close");
 let profiles = [];
 let tabState = null; // { profile_id, active_tab_id, tabs[] } profil aktif dari Rust
 let skillMode = false; // halaman lokal tampil (Rust menyembunyikan webview)
-let localPage = null; // "skill" | "community" | null
+let localPage = null; // "skill" | "community" | "team" | null
 let discussions = null; // { categories, discussions, fetchedAt, fromCache }
 let discussionsLoading = false;
 let communityCategory = ""; // slug terpilih, "" = semua
@@ -1585,6 +1618,7 @@ function visibleProfiles() {
 // Render daftar profil sidebar (dengan filter pencarian) dari state
 // profiles yang sudah ada, tanpa invoke.
 function renderProfiles() {
+  if (localPage === "team") renderTeam();
   const list = visibleProfiles();
   if (profiles.length && !list.length) {
     const empty = document.createElement("p");
@@ -1725,6 +1759,95 @@ function row(profile) {
   actions.append(routeBtn, renameBtn, deleteBtn);
   el.append(main, actions);
   return el;
+}
+
+
+// ---------- Halaman Tim Profil (tahap 4) ----------
+// Kartu semua profil untuk semua pengguna (tanpa gating supporter):
+// avatar inisial, nama, peran, status heuristik Aktif/Idle/Tidur,
+// catatan tugas manual, rute Direct/VPN. Klik kartu membuka profil
+// itu lewat open_profile yang sama dengan sidebar (tanpa reload).
+// Status jujur heuristik aktivitas halaman; isi chat tidak dibaca.
+
+function profileActivity(profile) {
+  return profile.sleeping ? "sleeping"
+    : (profile.activity_status || "idle");
+}
+
+function renderTeam() {
+  const counts = { active: 0, idle: 0, sleeping: 0 };
+  for (const profile of profiles) counts[profileActivity(profile)] += 1;
+  const chip = (key, count) => {
+    const el = document.createElement("span");
+    el.className = "team-chip";
+    const strong = document.createElement("strong");
+    strong.textContent = String(count);
+    el.append(strong, document.createTextNode(
+      " " + t(key, { count }).replace(/^\d+\s*/, "")));
+    return el;
+  };
+  teamSummaryEl.replaceChildren(
+    chip("teamSummaryProfiles", profiles.length),
+    chip("teamSummaryActive", counts.active),
+    chip("teamSummaryIdle", counts.idle),
+    chip("teamSummarySleeping", counts.sleeping),
+  );
+  teamEmptyEl.hidden = profiles.length > 0;
+  teamGridEl.replaceChildren(...profiles.map(teamCard));
+}
+
+function teamCard(profile) {
+  const activity = profileActivity(profile);
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "team-card" + (profile.active ? " current" : "")
+    + (profile.sleeping ? " sleeping" : "");
+  card.setAttribute("aria-label",
+    `${profile.name} — ${t("teamOpen")}`);
+  card.title = t("activityTitle");
+
+  const head = document.createElement("span");
+  head.className = "team-card-head";
+  const avatar = document.createElement("span");
+  avatar.className = "avatar team-avatar";
+  paintAvatar(avatar, profile);
+  const pill = document.createElement("span");
+  pill.className = "team-pill activity-" + activity;
+  pill.textContent = "● " + t(activity === "active" ? "activityActive"
+    : activity === "sleeping" ? "activitySleeping" : "activityIdle");
+  head.append(avatar, pill);
+
+  const name = document.createElement("span");
+  name.className = "team-name";
+  name.textContent = profile.name;
+  const role = document.createElement("span");
+  role.className = "team-role" + (profile.role ? "" : " empty");
+  role.textContent = profile.role || t("teamNoRole");
+  const task = document.createElement("span");
+  task.className = "team-task" + (profile.task_note ? "" : " empty");
+  task.textContent = profile.task_note || t("teamNoTask");
+
+  const foot = document.createElement("span");
+  foot.className = "team-foot";
+  const route = document.createElement("span");
+  route.className = "route " + (profile.has_proxy ? "vpn" : "direct");
+  route.textContent = `${profile.has_proxy ? "⬢" : "○"} ${routeLabel(profile)}`;
+  const open = document.createElement("span");
+  open.className = "team-open";
+  open.textContent = t("teamOpen");
+  foot.append(route, open);
+
+  card.append(head, name, role, task, foot);
+  card.addEventListener("click", async () => {
+    showError(null);
+    try {
+      await invoke("open_profile", { id: profile.id });
+    } catch (e) {
+      showError(() => backendErrorText(e), profile.id);
+    }
+    refresh();
+  });
+  return card;
 }
 
 // ---------- Modal konfirmasi hapus profil ----------
@@ -2815,11 +2938,15 @@ function applyModeUi() {
   const active = activeProfile();
   skillPageEl.hidden = localPage !== "skill";
   communityPageEl.hidden = localPage !== "community";
+  teamPageEl.hidden = localPage !== "team";
+  if (localPage === "team") renderTeam();
   emptyEl.hidden = skillMode || Boolean(active);
   menuSkillEl.classList.toggle("active", localPage === "skill");
   menuSkillEl.setAttribute("aria-current", localPage === "skill" ? "page" : "false");
   menuCommunityEl.classList.toggle("active", localPage === "community");
   menuCommunityEl.setAttribute("aria-current", localPage === "community" ? "page" : "false");
+  menuTeamEl.classList.toggle("active", localPage === "team");
+  menuTeamEl.setAttribute("aria-current", localPage === "team" ? "page" : "false");
   skillBackEl.hidden = !skillMode;
   for (const id of ["nav-back", "nav-forward", "nav-reload", "nav-home"]) {
     document.getElementById(id).hidden = skillMode;
@@ -2828,9 +2955,11 @@ function applyModeUi() {
     ? t("skillCatalog")
     : localPage === "community"
       ? t("communityMenu")
-      : active
-        ? `${active.name} · ${routeLabel(active)}`
-        : "";
+      : localPage === "team"
+        ? t("teamKicker")
+        : active
+          ? `${active.name} · ${routeLabel(active)}`
+          : "";
   renderZoom();
   renderTabs();
 }
@@ -2866,6 +2995,11 @@ menuCommunityEl.addEventListener("click", () => {
   if (localPage === "community") return;
   setSkillMode(true, "community");
   loadDiscussions(false);
+});
+
+menuTeamEl.addEventListener("click", () => {
+  if (localPage === "team") return;
+  setSkillMode(true, "team");
 });
 
 skillBackEl.addEventListener("click", async () => {

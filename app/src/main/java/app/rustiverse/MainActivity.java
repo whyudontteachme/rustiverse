@@ -206,9 +206,26 @@ public class MainActivity extends Activity {
         community.setOnClickListener(v ->
                 startActivity(new Intent(this, CommunityActivity.class)));
 
+        // Tim Profil: kartu semua profil, untuk semua pengguna
+        // (tanpa gating supporter).
+        Button team = new Button(this);
+        team.setText(Strings.t(this, "team_button"));
+        team.setTextSize(16);
+        team.setTextColor(theme.accentSoft);
+        team.setTypeface(Typeface.DEFAULT_BOLD);
+        team.setAllCaps(false);
+        team.setBackground(theme.surface(16, this));
+        LinearLayout.LayoutParams teamParams = new LinearLayout.LayoutParams(
+                0, Theme.dp(this, 56), 1f);
+        teamParams.leftMargin = Theme.dp(this, 10);
+        menuRow.addView(team, teamParams);
+        team.setOnClickListener(v ->
+                startActivity(new Intent(this, TeamActivity.class)));
+
         TextView skillsCaption = text(
                 Strings.t(this, "skills_caption") + "\n"
-                        + Strings.t(this, "community_caption"),
+                        + Strings.t(this, "community_caption") + "\n"
+                        + Strings.t(this, "team_caption"),
                 13, theme.muted, false);
         skillsCaption.setGravity(Gravity.CENTER);
         skillsCaption.setPadding(0, Theme.dp(this, 8), 0, 0);

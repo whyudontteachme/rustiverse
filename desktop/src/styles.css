@@ -1481,3 +1481,64 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
 .dot.activity-idle { background: #e0a800; }
 .dot.activity-sleeping { background: transparent; border: 1px solid var(--dot-off); }
 .dialog-field-label { display: block; margin: .7rem 0 .3rem; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+/* Tim Profil tahap 4: halaman kartu semua profil (semua pengguna,
+   tanpa gating supporter). Token tema yang sama dengan Skill. */
+.team-summary { display: flex; flex-wrap: wrap; gap: .55rem; }
+.team-chip {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--muted);
+  padding: .5rem .8rem; font-size: .9rem;
+}
+.team-chip strong { color: var(--text); font-size: 1.02rem; }
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr));
+  gap: .9rem;
+}
+.team-card {
+  display: flex; flex-direction: column; align-items: stretch;
+  gap: .45rem; text-align: left; font: inherit; cursor: pointer;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 1.05rem 1.1rem; min-height: 11.5rem;
+}
+.team-card:hover { border-color: var(--accent-soft-border); }
+.team-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.team-card.current { border-color: var(--accent-soft-border); background: var(--active-bg); }
+.team-card.sleeping .team-avatar,
+.team-card.sleeping .team-name { opacity: .55; }
+.team-card-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: .6rem; margin-bottom: .35rem;
+}
+.team-avatar {
+  width: 3rem; height: 3rem; font-size: 1.05rem;
+  border-radius: calc(var(--radius) * .8);
+}
+.team-pill {
+  flex: none; border-radius: 999px; padding: .16rem .6rem;
+  font-size: .74rem; font-weight: 700; border: 1px solid var(--border);
+  color: var(--muted);
+}
+.team-pill.activity-active { color: #1d7a3a; border-color: rgba(53,199,89,.55); background: rgba(53,199,89,.13); }
+.team-pill.activity-idle { color: #8a6200; border-color: rgba(224,168,0,.55); background: rgba(224,168,0,.13); }
+.team-pill.activity-sleeping { color: var(--muted); }
+.team-name { font-size: 1.12rem; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.team-role { color: var(--accent-deep); font-weight: 700; font-size: .92rem; overflow-wrap: anywhere; }
+.team-role.empty, .team-task.empty { color: var(--muted); font-weight: 400; font-style: italic; }
+.team-task {
+  color: var(--muted); font-size: .92rem; line-height: 1.4;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.team-foot {
+  margin-top: auto; padding-top: .7rem;
+  border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  font-size: .85rem; color: var(--muted);
+}
+.team-open { color: var(--accent-deep); font-weight: 750; white-space: nowrap; }
+.team-note { margin: 0; color: var(--muted); line-height: 1.5; max-width: 56rem; }
+.team-foot .route.direct { color: var(--muted); }
+.team-foot .route.vpn { color: var(--accent-deep); }

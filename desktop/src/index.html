@@ -39,6 +39,11 @@
       <span class="row-body"><span class="pname" data-i18n="communityMenu">Community</span></span>
       <span class="menu-hint" data-i18n="menuCommunityHint">discussions</span>
     </button>
+    <button id="menu-team" class="menu-item" aria-current="false">
+      <span class="menu-icon" aria-hidden="true">👥</span>
+      <span class="row-body"><span class="pname" data-i18n="teamMenu">Team</span></span>
+      <span class="menu-hint" data-i18n="menuTeamHint">profiles</span>
+    </button>
 
     <p class="mono section-label profile-label"><span data-i18n="profileAccounts">Account profiles</span><span id="profile-count" class="profile-count"></span></p>
     <div class="profile-tools">
@@ -349,6 +354,25 @@
           <p class="hint" data-i18n="communityIdentityNote">Threads open in your system browser, outside every Muse profile, so your GitHub login stays separate from your Muse accounts.</p>
         </aside>
       </div>
+    </div>
+
+    <!-- Halaman Tim Profil: kartu semua profil (peran, status
+         heuristik aktivitas, catatan tugas manual, rute). Untuk
+         semua pengguna, tanpa gating supporter. Klik kartu membuka
+         profil itu tanpa reload; webview diparkir Rust selama
+         halaman lokal ini tampil, sama seperti Skill/Komunitas. -->
+    <div id="team-page" class="skill-page team-page" hidden>
+      <header class="skill-head">
+        <div>
+          <p class="mono skill-kicker" data-i18n="teamKicker">Profile Team</p>
+          <h2 data-i18n="teamTitle">All your Muse accounts at a glance</h2>
+          <p class="skill-lede" data-i18n="teamLede">Click a card to switch to that profile — its session and draft stay intact.</p>
+        </div>
+      </header>
+      <div id="team-summary" class="team-summary" role="status"></div>
+      <div id="team-grid" class="team-grid"></div>
+      <p id="team-empty" class="skill-empty" hidden data-i18n="teamEmpty">No profiles yet. Add a profile in the left sidebar first.</p>
+      <p class="hint team-note" data-i18n="teamNote">Status is an app-level page-activity heuristic (active / idle / sleeping) and task notes are filled in by you. Rustiverse does not read chat contents or orchestrate other accounts — each account stays in control of itself.</p>
     </div>
   </section>
 </div>

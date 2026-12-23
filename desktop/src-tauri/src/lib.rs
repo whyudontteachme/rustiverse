@@ -60,6 +60,22 @@
 //! Password proxy tidak pernah dikirim balik ke frontend (hanya
 //! bentuk tersamar `proxy_display`) dan tidak pernah di-log.
 //!
+//! Hemat RAM desktop (lokal, belum rilis): tab ekstra yang lama
+//! tidak dibuka ditidurkan (webview ditutup, hanya URL + flag tab
+//! yang disimpan; dibuka lagi = muat ulang URL itu dengan sesi/
+//! proxy/zoom profil yang sama, draft/scroll tidak dipertahankan).
+//! Profil lama tidak aktif ditidurkan utuh (semua webview-nya
+//! ditutup, sesi login tetap di disk; bangun hanya memuat ulang
+//! tab aktifnya, tab lain tetap tidur sampai dipilih). Tab aktif
+//! profil aktif dan tab utama profil aktif tidak pernah tidur.
+//! Tab otorisasi yang belum selesai (token jendela palsu, atau
+//! armed + from_main) dan tab/profil dengan unduhan berjalan tidak
+//! ditidurkan, supaya callback MCP/OAuth dan unduhan tidak rusak.
+//! Mode Hemat/Seimbang/Tanpa tidur + ambang menit persisten di
+//! memory-settings.json; default Seimbang (tab 30 mnt, profil
+//! 60 mnt), Hemat tab 5/profil 15. Pemeriksa berkala 30 detik di
+//! thread terpisah, tidak memblokir UI.
+//!
 //! v1.0 model supporter: free maks 3 akun, supporter maks 8,
 //! unlimited tanpa batas; semua fitur lain terbuka di semua tier.
 //! Kode supporter diverifikasi offline oleh core Rust (Ed25519,
@@ -178,6 +194,11 @@ struct ProfileView {
     active: bool,
     /// Webview profil sudah dibuat dan dipertahankan hidup.
     loaded: bool,
+    /// Profil ditidurkan hemat RAM: semua webview-nya ditutup,
+    /// sesi login tetap di disk, klik profil memuat ulang tab
+    /// aktifnya saja. Profil yang belum pernah dibuka bukan
+    /// tidur (`loaded` false, `sleeping` false).
+    sleeping: bool,
     /// True bila profil ini punya proxy tersimpan.
     has_proxy: bool,
     /// Proxy tersamar untuk ditampilkan/di-prefill modal, mis.
@@ -209,6 +230,16 @@ struct OverlayMode(Mutex<bool>);
 /// dikembalikan sebagai kode `err:<kode>[:detail]` (lihat `err_code`)
 /// dan diterjemahkan frontend sesuai bahasanya.
 struct UiLang(Mutex<String>);
+
+/// Kunci siklus hidup webview: pemeriksa hemat RAM memegangnya
+/// saat menutup webview tab/profil tidur, `activate_profile`
+/// memegangnya saat memastikan webview tab aktif ada. Tanpa ini
+/// ada balapan sempit: pemeriksa memutuskan menidurkan profil,
+/// pengguna mengklik profil itu (webview masih ada jadi tidak
+/// dibuat ulang), lalu pemeriksa menutup webview yang baru saja
+/// ditampilkan. Kunci hanya dipegang selama penutupan/pembuatan
+/// webview, tidak pernah sambil memegang kunci tab.
+struct WebviewLifecycle(Mutex<()>);
 
 fn ui_lang(app: &AppHandle) -> String {
     app.state::<UiLang>()
@@ -511,6 +542,17 @@ struct TabState {
     /// cukup memperbarui `url`, pembuat webview yang menavigasikan
     /// ke URL terbaru setelah webview jadi.
     creating: bool,
+    /// Tab ditidurkan hemat RAM: webview-nya ditutup, yang
+    /// disimpan hanya URL + flag tab ini. Dibuka lagi membuat
+    /// ulang webview (sesi/proxy/zoom profil sama) dan memuat
+    /// ulang URL-nya; draft/scroll halaman lama hilang jujur.
+    sleeping: bool,
+    /// Terakhir tab ini benar-benar dibuka/dilihat (ms epoch):
+    /// dibuat, diaktifkan, atau ditinggalkan saat pindah tab/
+    /// profil. Dasar ambang tidur tab; 0 = belum diketahui
+    /// (pemeriksa mengisinya dengan waktu sekarang, tidak
+    /// langsung menidurkan).
+    last_seen_ms: u64,
     /// Generasi webview tab: naik tiap proxy profil berubah dan
     /// webview lama ditutup. Pembuatan yang selesai dengan
     /// generasi lama (proxy lama) menutup webview-nya dan membuat
@@ -532,6 +574,8 @@ impl TabState {
             opener_tab_id: None,
             last_used_seq: 1,
             creating: false,
+            sleeping: false,
+            last_seen_ms: 0,
             generation: 0,
         }
     }
@@ -551,6 +595,14 @@ struct ProfileTabs {
     active_tab_id: u64,
     next_tab_id: u64,
     seq: u64,
+    /// Terakhir profil ini jadi profil aktif / ditinggalkan
+    /// (ms epoch). Dasar ambang tidur profil; 0 = belum
+    /// diketahui (pemeriksa mengisinya, tidak langsung tidur).
+    last_active_ms: u64,
+    /// Profil ditidurkan utuh hemat RAM: semua webview tabnya
+    /// ditutup. Bangun (`activate_profile`) hanya memuat ulang
+    /// tab aktif; tab lain tetap `sleeping` sampai dipilih.
+    sleeping: bool,
 }
 
 impl ProfileTabs {
@@ -560,6 +612,8 @@ impl ProfileTabs {
             active_tab_id: MAIN_TAB_ID,
             next_tab_id: MAIN_TAB_ID + 1,
             seq: 1,
+            last_active_ms: 0,
+            sleeping: false,
         }
     }
 
@@ -571,20 +625,33 @@ impl ProfileTabs {
         self.tabs.iter_mut().find(|tab| tab.id == tab_id)
     }
 
-    fn touch(&mut self, tab_id: u64) {
+    fn touch(&mut self, tab_id: u64, now_ms: u64) {
         self.seq += 1;
         let seq = self.seq;
         if let Some(tab) = self.tab_mut(tab_id) {
             tab.last_used_seq = seq;
+            if now_ms > 0 {
+                tab.last_seen_ms = now_ms;
+            }
         }
     }
 
-    fn activate(&mut self, tab_id: u64) -> bool {
+    /// Aktifkan tab: tab yang ditinggalkan dan tab yang dibuka
+    /// sama-sama dicap `now_ms`, supaya ambang tidur tab yang
+    /// ditinggalkan dihitung dari saat terakhir benar-benar
+    /// dilihat, bukan dari saat pertama dibuka.
+    fn activate(&mut self, tab_id: u64, now_ms: u64) -> bool {
         if self.tab(tab_id).is_none() {
             return false;
         }
+        let outgoing = self.active_tab_id;
+        if outgoing != tab_id && now_ms > 0 {
+            if let Some(tab) = self.tab_mut(outgoing) {
+                tab.last_seen_ms = now_ms;
+            }
+        }
         self.active_tab_id = tab_id;
-        self.touch(tab_id);
+        self.touch(tab_id, now_ms);
         true
     }
 
@@ -594,8 +661,10 @@ impl ProfileTabs {
     /// supaya pemanggil menutup webview + menyinkronkan `closed`
     /// ke jendela palsunya); tab utama, tab aktif, dan tab pembuka
     /// tidak pernah jadi korban selama masih ada pilihan lain.
-    /// Tidur/restore sengaja tidak dipakai: state OAuth basi yang
-    /// hidup lagi lebih berbahaya daripada tab lama tertutup jujur.
+    /// Tidur/restore sengaja tidak dipakai untuk korban cap:
+    /// state OAuth basi yang hidup lagi lebih berbahaya daripada
+    /// tab lama tertutup jujur. (Tidur hemat RAM beda: tabnya
+    /// tetap ada di bar dan hanya dimuat ulang saat dipilih.)
     fn add_tab(
         &mut self,
         mut tab: TabState,
@@ -627,6 +696,15 @@ impl ProfileTabs {
         } else {
             None
         };
+        // Tab aktif yang ditinggalkan dicap waktu tab baru dibuat
+        // (`last_seen_ms` tab baru), supaya ambang tidurnya
+        // dihitung dari saat terakhir dilihat.
+        if tab.last_seen_ms > 0 {
+            let outgoing = self.active_tab_id;
+            if let Some(previous) = self.tab_mut(outgoing) {
+                previous.last_seen_ms = tab.last_seen_ms;
+            }
+        }
         tab.id = self.next_tab_id;
         self.next_tab_id += 1;
         self.seq += 1;
@@ -641,7 +719,12 @@ impl ProfileTabs {
     /// Bila tab aktif yang ditutup, tab tetangga sebelumnya (atau
     /// berikutnya, atau tab utama) jadi aktif; `preferred_next`
     /// (tab pembuka) menang bila masih ada.
-    fn close_tab(&mut self, tab_id: u64, preferred_next: Option<u64>) -> Option<TabState> {
+    fn close_tab(
+        &mut self,
+        tab_id: u64,
+        preferred_next: Option<u64>,
+        now_ms: u64,
+    ) -> Option<TabState> {
         if tab_id == MAIN_TAB_ID {
             return None;
         }
@@ -658,7 +741,7 @@ impl ProfileTabs {
                 .or_else(|| self.tabs.get(pos).map(|tab| tab.id))
                 .unwrap_or(MAIN_TAB_ID);
             self.active_tab_id = next;
-            self.touch(next);
+            self.touch(next, now_ms);
         }
         Some(removed)
     }
@@ -673,6 +756,209 @@ impl ProfileTabs {
 
 /// Set tab semua profil yang pernah dibuka, dikunci id profil.
 struct Tabs(Mutex<HashMap<String, ProfileTabs>>);
+
+/// Preset menit ambang tidur tab yang boleh dipilih UI.
+const MEMORY_TAB_PRESETS: [u64; 5] = [5, 10, 15, 30, 60];
+/// Preset menit ambang tidur profil yang boleh dipilih UI.
+const MEMORY_PROFILE_PRESETS: [u64; 5] = [15, 30, 60, 120, 240];
+/// Jeda pemeriksa hemat RAM berkala. Cukup jarang supaya tidak
+/// terasa di CPU, cukup sering supaya ambang menit dihormati.
+const MEMORY_SWEEP_INTERVAL_SECS: u64 = 30;
+
+/// Pengaturan hemat RAM desktop, persisten di
+/// memory-settings.json di app data dir. `mode` = "saving"
+/// (Hemat, preset tab 5/profil 15), "balanced" (Seimbang,
+/// default, tab 30/profil 60 — ambang lama supaya perilaku
+/// lama tidak berubah diam-diam), atau "off" (Tanpa tidur).
+/// Menitnya bisa dipilih pengguna dari preset; mengganti mode
+/// di UI memasang preset mode itu, mengganti menit sesudahnya
+/// tetap memakai menit pilihan itu.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct MemorySettings {
+    #[serde(default = "default_memory_mode")]
+    mode: String,
+    #[serde(default = "default_memory_tab_minutes")]
+    tab_minutes: u64,
+    #[serde(default = "default_memory_profile_minutes")]
+    profile_minutes: u64,
+}
+
+fn default_memory_mode() -> String {
+    "balanced".to_string()
+}
+
+fn default_memory_tab_minutes() -> u64 {
+    30
+}
+
+fn default_memory_profile_minutes() -> u64 {
+    60
+}
+
+impl Default for MemorySettings {
+    fn default() -> Self {
+        Self {
+            mode: default_memory_mode(),
+            tab_minutes: default_memory_tab_minutes(),
+            profile_minutes: default_memory_profile_minutes(),
+        }
+    }
+}
+
+impl MemorySettings {
+    /// Preset menit satu mode: Hemat 5/15, Seimbang (dan mode
+    /// asing) 30/60. Tanpa tidur tidak punya preset sendiri:
+    /// menit terakhir dipertahankan untuk saat dihidupkan lagi.
+    fn preset_minutes(mode: &str) -> (u64, u64) {
+        match mode {
+            "saving" => (5, 15),
+            _ => (30, 60),
+        }
+    }
+
+    /// Nilai asing/rusak (file edit tangan, frontend lama)
+    /// jatuh ke default mode itu, tidak pernah ke ambang 0
+    /// yang menidurkan semuanya seketika.
+    fn sanitized(self) -> Self {
+        let mode = match self.mode.as_str() {
+            "saving" | "balanced" | "off" => self.mode,
+            _ => default_memory_mode(),
+        };
+        let (preset_tab, preset_profile) = Self::preset_minutes(&mode);
+        Self {
+            tab_minutes: if MEMORY_TAB_PRESETS.contains(&self.tab_minutes) {
+                self.tab_minutes
+            } else {
+                preset_tab
+            },
+            profile_minutes: if MEMORY_PROFILE_PRESETS.contains(&self.profile_minutes) {
+                self.profile_minutes
+            } else {
+                preset_profile
+            },
+            mode,
+        }
+    }
+
+    fn enabled(&self) -> bool {
+        self.mode != "off"
+    }
+}
+
+/// Store pengaturan hemat RAM (memory-settings.json), pola
+/// muat/simpan yang sama dengan supporter.json.
+struct MemoryStore {
+    settings: Mutex<MemorySettings>,
+    file: PathBuf,
+}
+
+impl MemoryStore {
+    fn load(app_data: &Path) -> Self {
+        let file = app_data.join("memory-settings.json");
+        let settings = fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| serde_json::from_str::<MemorySettings>(&text).ok())
+            .map(MemorySettings::sanitized)
+            .unwrap_or_default();
+        Self {
+            settings: Mutex::new(settings),
+            file,
+        }
+    }
+
+    fn snapshot(&self) -> MemorySettings {
+        self.settings
+            .lock()
+            .expect("kunci pengaturan hemat RAM")
+            .clone()
+    }
+
+    /// Simpan ke disk (tulis sementara lalu rename) sebelum
+    /// state di memori diganti, supaya gagal tulis tidak
+    /// mengubah pengaturan yang berjalan.
+    fn save(&self, settings: &MemorySettings) -> Result<(), String> {
+        if let Some(parent) = self.file.parent() {
+            fs::create_dir_all(parent).map_err(|e| err_code_detail("data_dir", e))?;
+        }
+        let text = serde_json::to_string_pretty(settings)
+            .map_err(|e| err_code_detail("save_memory_settings", e))?;
+        let tmp = self.file.with_extension("json.tmp");
+        fs::write(&tmp, text).map_err(|e| err_code_detail("save_memory_settings", e))?;
+        fs::rename(&tmp, &self.file).map_err(|e| err_code_detail("save_memory_settings", e))
+    }
+}
+
+/// Tab otorisasi yang belum selesai tidak boleh ditidurkan:
+/// tab window.open (token jendela palsu masih hidup — popup
+/// konektor/MCP, halaman pembuka mem-polling `popup.closed`)
+/// atau tab rantai login dari tab utama (`armed` + `from_main`:
+/// sudah mengunjungi host selain muse.ai dan callback-nya
+/// harus kembali ke tab utama apa adanya). `armed` saja bukan
+/// otorisasi — tab Tes IP dan link target=_blank juga armed —
+/// jadi tab ekstra biasa tetap bisa tidur.
+fn tab_auth_protected(tab: &TabState) -> bool {
+    tab.open_token.is_some() || (tab.armed && tab.from_main)
+}
+
+/// Keputusan murni menidurkan satu tab ekstra. Tidak pernah:
+/// mode Tanpa tidur, tab yang sudah tidur/sedang dibuat, tab
+/// utama (hanya tidur lewat tidur profil, dan tab utama profil
+/// aktif tidak pernah tidur), tab aktif profil aktif (sedang
+/// dilihat), tab otorisasi belum selesai, tab dengan unduhan
+/// berjalan. Selain itu tidur bila terakhir dilihat sudah
+/// melewati ambang menit tab. `last_seen_ms` 0 (belum
+/// diketahui) tidak pernah langsung tidur.
+fn tab_should_sleep(
+    settings: &MemorySettings,
+    now_ms: u64,
+    tab: &TabState,
+    is_active_tab: bool,
+    profile_is_active: bool,
+    has_download: bool,
+) -> bool {
+    if !settings.enabled()
+        || tab.sleeping
+        || tab.creating
+        || tab.is_main()
+        || (profile_is_active && is_active_tab)
+        || tab_auth_protected(tab)
+        || has_download
+        || tab.last_seen_ms == 0
+    {
+        return false;
+    }
+    now_ms.saturating_sub(tab.last_seen_ms) >= settings.tab_minutes * 60_000
+}
+
+/// Keputusan murni menidurkan satu profil utuh. Tidak pernah:
+/// mode Tanpa tidur, profil aktif, profil yang sudah tidur,
+/// profil yang salah satu tabnya otorisasi belum selesai /
+/// sedang dibuat / punya unduhan berjalan, profil yang semua
+/// tabnya sudah tidur (tidak ada webview yang perlu ditutup).
+/// Selain itu tidur bila terakhir aktif sudah melewati ambang
+/// menit profil. `last_active_ms` 0 tidak pernah langsung tidur.
+fn profile_should_sleep(
+    settings: &MemorySettings,
+    now_ms: u64,
+    tabs: &ProfileTabs,
+    profile_is_active: bool,
+    has_download: bool,
+) -> bool {
+    if !settings.enabled()
+        || profile_is_active
+        || tabs.sleeping
+        || has_download
+        || tabs.last_active_ms == 0
+        || tabs.tabs.iter().all(|tab| tab.sleeping)
+        || tabs
+            .tabs
+            .iter()
+            .any(|tab| tab.creating || tab_auth_protected(tab))
+    {
+        return false;
+    }
+    now_ms.saturating_sub(tabs.last_active_ms) >= settings.profile_minutes * 60_000
+}
 
 fn tab_label(profile_id: &str, tab_id: u64) -> String {
     format!("tab-{profile_id}-{tab_id}")
@@ -691,6 +977,9 @@ struct TabView {
     domain: String,
     is_main: bool,
     active: bool,
+    /// Tab ditidurkan hemat RAM: chip redup + label tidur di
+    /// frontend, klik memuat ulang URL-nya.
+    sleeping: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -718,6 +1007,7 @@ fn tabs_view(profile_id: &str, tabs: &ProfileTabs) -> TabsView {
                 url: tab.url.clone(),
                 is_main: tab.is_main(),
                 active: tab.id == tabs.active_tab_id,
+                sleeping: tab.sleeping,
             })
             .collect(),
     }
@@ -831,13 +1121,21 @@ fn close_tab_internal(
         let mut tabs = tabs_state.0.lock().expect("kunci tab");
         let profile_tabs = tabs.get_mut(profile_id)?;
         let was_active = profile_tabs.active_tab_id == tab_id;
-        (profile_tabs.close_tab(tab_id, preferred_next)?, was_active)
+        (
+            profile_tabs.close_tab(tab_id, preferred_next, now_ms())?,
+            was_active,
+        )
     };
     if let Some(webview) = app.get_webview(&tab_label(profile_id, tab_id)) {
         let _ = webview.close();
     }
     sync_tab_closed(app, profile_id, &removed);
     apply_tab_visibility(app, profile_id, focus_next && was_active);
+    // Tab aktif berikutnya bisa tab tidur (webview-nya tidak
+    // ada): bangunkan supaya area konten tidak kosong.
+    if was_active {
+        wake_active_tab_if_missing(app, profile_id);
+    }
     emit_tabs_state(app);
     Some(removed)
 }
@@ -872,7 +1170,7 @@ fn close_tab_chain_to_main(app: &AppHandle, profile_id: &str, tab_id: u64) {
             }
         }
         profile_tabs.active_tab_id = MAIN_TAB_ID;
-        profile_tabs.touch(MAIN_TAB_ID);
+        profile_tabs.touch(MAIN_TAB_ID, now_ms());
         removed
     };
     for tab in &removed {
@@ -882,6 +1180,7 @@ fn close_tab_chain_to_main(app: &AppHandle, profile_id: &str, tab_id: u64) {
         sync_tab_closed(app, profile_id, tab);
     }
     apply_tab_visibility(app, profile_id, true);
+    wake_active_tab_if_missing(app, profile_id);
     emit_tabs_state(app);
 }
 
@@ -907,6 +1206,67 @@ fn close_all_tabs_for(app: &AppHandle, profile_id: &str) {
     if let Some(webview) = app.get_webview(&main_tab_label(profile_id)) {
         let _ = webview.close();
     }
+}
+
+/// Bangunkan tab aktif profil aktif bila webview-nya tidak ada
+/// (tab tidur yang jadi aktif karena tab sebelumnya ditutup,
+/// atau tab aktif profil tidur yang gagal dibuat ulang).
+/// Pembuatan webview di thread terpisah (deadlock Windows bila
+/// dari handler/command sinkron); tab ekstra yang gagal dibuat
+/// ditutup jujur, tab utama yang gagal dilaporkan ke frontend
+/// dengan jalan keluar edit rute. Bukan profil aktif / webview
+/// sudah ada / sedang dibuat thread lain = tidak ada efek.
+fn wake_active_tab_if_missing(app: &AppHandle, profile_id: &str) {
+    if active_id(app).as_deref() != Some(profile_id) {
+        return;
+    }
+    let active_tab_id = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        match tabs.get(profile_id) {
+            Some(tabs) => match tabs.tab(tabs.active_tab_id) {
+                Some(tab) if !tab.creating => tabs.active_tab_id,
+                _ => return,
+            },
+            None => return,
+        }
+    };
+    if app
+        .get_webview(&tab_label(profile_id, active_tab_id))
+        .is_some()
+    {
+        return;
+    }
+    let app = app.clone();
+    let profile_id = profile_id.to_string();
+    std::thread::spawn(move || {
+        // Profil/tab aktif bisa sudah berganti selama thread
+        // menunggu; hanya bangunkan yang masih aktif.
+        if active_id(&app).as_deref() != Some(profile_id.as_str()) {
+            return;
+        }
+        let still_active_tab = {
+            let tabs_state = app.state::<Tabs>();
+            let tabs = tabs_state.0.lock().expect("kunci tab");
+            tabs.get(&profile_id)
+                .map(|tabs| tabs.active_tab_id == active_tab_id)
+                .unwrap_or(false)
+        };
+        if !still_active_tab {
+            return;
+        }
+        let store = app.state::<ProfileStore>();
+        if let Err(e) = ensure_tab_webview(&app, &store, &profile_id, active_tab_id) {
+            if active_tab_id == MAIN_TAB_ID {
+                emit_profile_open_failed(&app, &profile_id, &e);
+            } else {
+                fail_extra_tab(&app, &profile_id, active_tab_id, &e);
+            }
+        }
+        apply_tab_visibility(&app, &profile_id, false);
+        emit_tabs_state(&app);
+        notify_profiles_changed(&app);
+    });
 }
 
 /// Permintaan dari script popup_open.js lewat host penanda.
@@ -985,7 +1345,27 @@ fn is_muse_host(url: &tauri::Url) -> bool {
 /// (hash FNV-1a, panjang) karena URL `data:` bisa sangat panjang.
 /// Entri dibuang saat `Finished` tiba; unduhan yang ditolak handler
 /// tidak pernah masuk sini, jadi `Finished` susulannya diabaikan.
-struct Downloads(Mutex<HashMap<(u64, usize), Vec<PathBuf>>>);
+/// Satu unduhan berjalan: path tujuan yang dijanjikan ke
+/// engine + tab pemiliknya (untuk hemat RAM: tab/profil dengan
+/// unduhan berjalan tidak ditidurkan).
+struct DownloadRecord {
+    path: PathBuf,
+    tab_ref: Option<(String, u64)>,
+}
+
+struct Downloads(Mutex<HashMap<(u64, usize), Vec<DownloadRecord>>>);
+
+/// Tab yang sedang mengunduh (profil + tab), untuk keputusan
+/// tidur hemat RAM.
+fn active_download_tabs(app: &AppHandle) -> std::collections::HashSet<(String, u64)> {
+    let downloads_state = app.state::<Downloads>();
+    let downloads = downloads_state.0.lock().expect("kunci unduhan");
+    downloads
+        .values()
+        .flatten()
+        .filter_map(|record| record.tab_ref.clone())
+        .collect()
+}
 
 fn download_key(url: &str) -> (u64, usize) {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
@@ -1226,7 +1606,7 @@ fn handle_download_requested(
         let pending: Vec<String> = downloads
             .values()
             .flatten()
-            .map(|path| path.to_string_lossy().to_lowercase())
+            .map(|record| record.path.to_string_lossy().to_lowercase())
             .collect();
         let unique = unique_download_name(&name, |candidate| {
             let path = dir.join(candidate);
@@ -1241,7 +1621,10 @@ fn handle_download_requested(
         downloads
             .entry(download_key(url.as_str()))
             .or_default()
-            .push(path.clone());
+            .push(DownloadRecord {
+                path: path.clone(),
+                tab_ref: tab_ref.map(|(id, tab)| (id.to_string(), tab)),
+            });
         path
     };
     let file = final_path
@@ -1273,7 +1656,7 @@ fn handle_download_finished(
         let key = download_key(url.as_str());
         let remembered = downloads
             .get_mut(&key)
-            .and_then(|queue| (!queue.is_empty()).then(|| queue.remove(0)));
+            .and_then(|queue| (!queue.is_empty()).then(|| queue.remove(0).path));
         if downloads.get(&key).is_some_and(|queue| queue.is_empty()) {
             downloads.remove(&key);
         }
@@ -1517,6 +1900,19 @@ fn profile_identifier(profile_id: &str) -> [u8; 16] {
 }
 
 fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> ProfileView {
+    // Flag tidur profil (webview ditutup hemat RAM; profil
+    // belum pernah dibuka bukan tidur). Profil aktif normalnya
+    // sudah dibersihkan flag-nya di activate_profile; fallback
+    // hapus profil di mode skill bisa aktif tapi masih tidur
+    // sampai dibuka, dan itu ditampilkan jujur.
+    let sleeping = app
+        .state::<Tabs>()
+        .0
+        .lock()
+        .expect("kunci tab")
+        .get(&profile.id)
+        .map(|tabs| tabs.sleeping)
+        .unwrap_or(false);
     ProfileView {
         id: profile.id.clone(),
         name: profile.name.clone(),
@@ -1524,6 +1920,7 @@ fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> 
         color: rustiverse_core::avatar_color(&profile.id).to_string(),
         active: active_id == Some(profile.id.as_str()),
         loaded: app.get_webview(&main_tab_label(&profile.id)).is_some(),
+        sleeping,
         has_proxy: !profile.proxy_url.trim().is_empty(),
         proxy_display: proxy_display(&profile.proxy_url),
         proxy_label: profile.proxy_label.clone(),
@@ -1699,7 +2096,7 @@ fn redirect_tab_by_token(app: &AppHandle, profile_id: &str, token: &str, target:
             tab.initial_url = target.to_string();
             tab.loaded = false;
         }
-        profile_tabs.activate(tab_id);
+        profile_tabs.activate(tab_id, now_ms());
         tab_id
     };
     emit_tabs_state(app);
@@ -1758,6 +2155,8 @@ fn open_extra_tab(
                 opener_tab_id,
                 last_used_seq: 0, // diisi add_tab
                 creating: false,
+                sleeping: false,
+                last_seen_ms: now_ms(),
                 generation: 0,
             },
             opener_tab_id,
@@ -1883,6 +2282,16 @@ fn ensure_tab_webview(
         .ok_or_else(|| err_code("profile_not_found"))?;
     let label = tab_label(profile_id, tab_id);
     if app.get_webview(&label).is_some() {
+        // Webview hidup berarti tab tidak tidur, apa pun flag
+        // lamanya (mis. dibuat ulang jalur lain).
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        if let Some(tab) = tabs
+            .get_mut(profile_id)
+            .and_then(|tabs| tabs.tab_mut(tab_id))
+        {
+            tab.sleeping = false;
+        }
         return Ok(());
     }
     // Reservasi pembuatan + URL awal/generasi dari state tab.
@@ -2173,6 +2582,10 @@ fn ensure_tab_webview(
                 match profile_tabs.tab_mut(tab_id) {
                     Some(tab) => {
                         tab.creating = false;
+                        // Webview baru jadi = tab bangun (muat
+                        // ulang URL tersimpan dengan sesi/proxy/
+                        // zoom profil yang sama).
+                        tab.sleeping = false;
                         (
                             true,
                             tab.url.clone(),
@@ -2262,38 +2675,76 @@ fn recover_after_open_failure(app: &AppHandle, store: &ProfileStore, failed_id: 
 }
 
 /// Aktifkan satu profil di area konten jendela utama: buat set tab
-/// dan webview tab utama (dan tab aktifnya) bila belum ada,
+/// dan webview tab aktifnya bila belum ada (profil tidur bangun
+/// hanya memuat ulang tab aktifnya; tab lain tetap tidur sampai
+/// dipilih, termasuk tab utama bila tab aktifnya ekstra),
 /// sembunyikan semua tab profil lain tanpa menghancurkannya
-/// (keep-alive, tidak reload). Set tab profil ini tampil apa
-/// adanya seperti ditinggalkan.
+/// (yang belum tidur tidak reload). Set tab profil ini tampil apa
+/// adanya seperti ditinggalkan. Kunci siklus hidup dipegang
+/// selama pembuatan webview supaya pemeriksa hemat RAM tidak
+/// menutup webview yang baru saja ditampilkan (lihat
+/// `WebviewLifecycle`).
 fn activate_profile(
     app: &AppHandle,
     store: &ProfileStore,
     profile: &Profile,
 ) -> Result<(), String> {
+    let lifecycle_state = app.state::<WebviewLifecycle>();
+    let _lifecycle = lifecycle_state
+        .0
+        .lock()
+        .expect("kunci siklus hidup webview");
     let window = app
         .get_window(MAIN_LABEL)
         .ok_or_else(|| err_code("main_window_missing"))?;
-    {
+    let now = now_ms();
+    // Profil yang ditinggalkan dicap sekarang: ambang tidur
+    // profil + tab aktifnya dihitung dari saat terakhir
+    // benar-benar dilihat, bukan dari saat pertama dibuka.
+    if let Some(previous_id) = active_id(app).filter(|id| id != &profile.id) {
         let tabs_state = app.state::<Tabs>();
         let mut tabs = tabs_state.0.lock().expect("kunci tab");
-        tabs.entry(profile.id.clone())
-            .or_insert_with(ProfileTabs::new);
+        if let Some(previous) = tabs.get_mut(&previous_id) {
+            previous.last_active_ms = now;
+            let previous_active_tab = previous.active_tab_id;
+            if let Some(tab) = previous.tab_mut(previous_active_tab) {
+                tab.last_seen_ms = now;
+            }
+        }
     }
-    if let Err(e) = ensure_tab_webview(app, store, &profile.id, MAIN_TAB_ID) {
-        recover_after_open_failure(app, store, &profile.id);
-        return Err(e);
-    }
-    // Tab aktif ekstra yang webview-nya belum ada (mis. pembuatan
-    // ulang proxy gagal di tengah) dibuat lagi; gagal = tab itu
-    // ditutup jujur dan tab utama yang tampil, profil tetap terbuka.
-    let active_tab_id = {
+    let (active_tab_id, main_sleeping) = {
         let tabs_state = app.state::<Tabs>();
-        let tabs = tabs_state.0.lock().expect("kunci tab");
-        tabs.get(&profile.id)
-            .map(|tabs| tabs.active_tab_id)
-            .unwrap_or(MAIN_TAB_ID)
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        let profile_tabs = tabs
+            .entry(profile.id.clone())
+            .or_insert_with(ProfileTabs::new);
+        profile_tabs.last_active_ms = now;
+        let active_tab_id = profile_tabs.active_tab_id;
+        if let Some(tab) = profile_tabs.tab_mut(active_tab_id) {
+            tab.last_seen_ms = now;
+        }
+        let main_sleeping = profile_tabs
+            .tab(MAIN_TAB_ID)
+            .map(|tab| tab.sleeping)
+            .unwrap_or(false);
+        (active_tab_id, main_sleeping)
     };
+    // Tab utama dibuat bila belum ada — kecuali tab utama
+    // sedang tidur dan tab aktifnya ekstra: bangun profil hanya
+    // memuat ulang tab aktif, tab utama tetap tidur sampai
+    // dipilih (hemat RAM-nya tidak dibatalkan diam-diam).
+    if !main_sleeping || active_tab_id == MAIN_TAB_ID {
+        if let Err(e) = ensure_tab_webview(app, store, &profile.id, MAIN_TAB_ID) {
+            recover_after_open_failure(app, store, &profile.id);
+            return Err(e);
+        }
+    }
+    // Tab aktif ekstra yang webview-nya belum ada (tab tidur
+    // yang bangun, atau pembuatan ulang proxy gagal di tengah)
+    // dibuat lagi dengan URL tersimpan + sesi/proxy/zoom sama;
+    // gagal = tab itu ditutup jujur dan tab berikutnya yang
+    // tampil (dibangunkan di akhir bila ikut tidur), profil
+    // tetap terbuka.
     if active_tab_id != MAIN_TAB_ID
         && app
             .get_webview(&tab_label(&profile.id, active_tab_id))
@@ -2301,6 +2752,16 @@ fn activate_profile(
     {
         if let Err(e) = ensure_tab_webview(app, store, &profile.id, active_tab_id) {
             fail_extra_tab(app, &profile.id, active_tab_id, &e);
+        }
+    }
+    // Profil ini sekarang aktif: tidak lagi ditandai tidur
+    // (tab non-aktifnya boleh tetap tidur satu per satu).
+    {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        if let Some(profile_tabs) = tabs.get_mut(&profile.id) {
+            profile_tabs.sleeping = false;
+            profile_tabs.last_active_ms = now;
         }
     }
 
@@ -2326,6 +2787,9 @@ fn activate_profile(
         focus_main(app);
     }
     notify_profiles_changed(app);
+    // Tab aktif hasil penutupan tab gagal di atas bisa tab tidur
+    // tanpa webview: bangunkan di thread terpisah.
+    wake_active_tab_if_missing(app, &profile.id);
     Ok(())
 }
 
@@ -2387,6 +2851,175 @@ fn handle_deep_links(app: &AppHandle, urls: Vec<tauri::Url>) {
             }
             notify_profiles_changed(&app);
         });
+    }
+}
+
+/// Satu putaran pemeriksa hemat RAM: segarkan cap waktu profil
+/// dan tab aktif (yang sedang dilihat tidak pernah menua), lalu
+/// tidurkan tab ekstra / profil tidak aktif yang melewati
+/// ambang mode terpilih. Menidurkan = tutup webview-nya saja;
+/// state tab (URL + flag) dan sesi login di disk tetap, bangun
+/// memuat ulang URL dengan sesi/proxy/zoom yang sama.
+/// Keputusan murni di `tab_should_sleep`/`profile_should_sleep`
+/// (tab aktif profil aktif, tab utama profil aktif, tab
+/// otorisasi belum selesai, dan unduhan berjalan terlindungi).
+/// Kunci siklus hidup dipegang per profil selama penutupan
+/// supaya klik profil/tab pengguna tidak balapan dengan
+/// penutupan (lihat `WebviewLifecycle`); kunci tab tidak pernah
+/// dipegang sambil menutup webview. Dipanggil thread pemeriksa
+/// berkala dan sesudah pengaturan diganti; tidak memblokir UI.
+fn sleep_sweep(app: &AppHandle) {
+    let settings = app.state::<MemoryStore>().snapshot();
+    let now = now_ms();
+    let active = active_id(app);
+    // Cap waktu yang belum diketahui (0) dimulai sekarang, dan
+    // profil/tab yang sedang dilihat disegarkan, supaya ambang
+    // selalu dihitung dari terakhir benar-benar dilihat.
+    let profile_ids: Vec<String> = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        for (profile_id, profile_tabs) in tabs.iter_mut() {
+            if profile_tabs.last_active_ms == 0 {
+                profile_tabs.last_active_ms = now;
+            }
+            let is_active_profile = active.as_deref() == Some(profile_id.as_str());
+            if is_active_profile {
+                profile_tabs.last_active_ms = now;
+            }
+            let active_tab_id = profile_tabs.active_tab_id;
+            for tab in &mut profile_tabs.tabs {
+                if tab.last_seen_ms == 0 || (is_active_profile && tab.id == active_tab_id) {
+                    tab.last_seen_ms = now;
+                }
+            }
+        }
+        tabs.keys().cloned().collect()
+    };
+    if !settings.enabled() {
+        return;
+    }
+    let mut changed = false;
+    for profile_id in profile_ids {
+        let lifecycle_state = app.state::<WebviewLifecycle>();
+        let _lifecycle = lifecycle_state
+            .0
+            .lock()
+            .expect("kunci siklus hidup webview");
+        // Keputusan di bawah kunci tab, penutupan di luarnya.
+        let (sleep_profile, tab_ids) = {
+            let downloads = active_download_tabs(app);
+            let profile_has_download = downloads.iter().any(|(id, _)| id == &profile_id);
+            let tabs_state = app.state::<Tabs>();
+            let tabs = tabs_state.0.lock().expect("kunci tab");
+            let Some(profile_tabs) = tabs.get(&profile_id) else {
+                continue;
+            };
+            let profile_is_active = active_id(app).as_deref() == Some(profile_id.as_str());
+            if profile_should_sleep(
+                &settings,
+                now,
+                profile_tabs,
+                profile_is_active,
+                profile_has_download,
+            ) {
+                (
+                    true,
+                    profile_tabs
+                        .tabs
+                        .iter()
+                        .filter(|tab| !tab.sleeping)
+                        .map(|tab| tab.id)
+                        .collect::<Vec<_>>(),
+                )
+            } else {
+                (
+                    false,
+                    profile_tabs
+                        .tabs
+                        .iter()
+                        .filter(|tab| {
+                            tab_should_sleep(
+                                &settings,
+                                now,
+                                tab,
+                                tab.id == profile_tabs.active_tab_id,
+                                profile_is_active,
+                                downloads.contains(&(profile_id.clone(), tab.id)),
+                            )
+                        })
+                        .map(|tab| tab.id)
+                        .collect::<Vec<_>>(),
+                )
+            }
+        };
+        if tab_ids.is_empty() {
+            continue;
+        }
+        // Tutup webview-nya; unduhan yang baru mulai dicek ulang
+        // per tab tepat sebelum penutupan.
+        let mut closed: Vec<u64> = Vec::new();
+        for tab_id in &tab_ids {
+            if active_download_tabs(app).contains(&(profile_id.clone(), *tab_id)) {
+                continue;
+            }
+            if let Some(webview) = app.get_webview(&tab_label(&profile_id, *tab_id)) {
+                let _ = webview.close();
+            }
+            closed.push(*tab_id);
+        }
+        if closed.is_empty() {
+            continue;
+        }
+        // Tandai tidur hanya yang masih layak: profil/tab bisa
+        // keburu diaktifkan pengguna di antara keputusan dan
+        // penandaan (kunci siklus hidup membuat aktivasi profil
+        // menunggu, tapi aktivasi tab dalam profil aktif tidak
+        // mengambil kunci itu).
+        let downloads = active_download_tabs(app);
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        let Some(profile_tabs) = tabs.get_mut(&profile_id) else {
+            continue;
+        };
+        let profile_is_active = active_id(app).as_deref() == Some(profile_id.as_str());
+        if sleep_profile
+            && !profile_is_active
+            && closed.len() == tab_ids.len()
+            && !downloads.iter().any(|(id, _)| id == &profile_id)
+            && !profile_tabs
+                .tabs
+                .iter()
+                .any(|tab| tab.creating || tab_auth_protected(tab))
+        {
+            profile_tabs.sleeping = true;
+            for tab in &mut profile_tabs.tabs {
+                tab.sleeping = true;
+                tab.loaded = false;
+            }
+            changed = true;
+        } else {
+            for tab_id in closed {
+                let is_active_tab = profile_tabs.active_tab_id == tab_id;
+                if let Some(tab) = profile_tabs.tab_mut(tab_id) {
+                    if tab_should_sleep(
+                        &settings,
+                        now,
+                        tab,
+                        is_active_tab,
+                        profile_is_active,
+                        downloads.contains(&(profile_id.clone(), tab_id)),
+                    ) {
+                        tab.sleeping = true;
+                        tab.loaded = false;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    if changed {
+        emit_tabs_state(app);
+        notify_profiles_changed(app);
     }
 }
 
@@ -2551,14 +3184,35 @@ fn recreate_profile_tabs(app: &AppHandle, profile_id: &str) {
         if !store.snapshot().iter().any(|p| p.id == profile_id) {
             return;
         }
+        // Tab tidur tidak dibangunkan pembuatan ulang proxy:
+        // ia bangun nanti dengan proxy baru saat dipilih.
         let tab_ids: Vec<u64> = {
             let tabs_state = app.state::<Tabs>();
             let tabs = tabs_state.0.lock().expect("kunci tab");
             tabs.get(&profile_id)
-                .map(|tabs| tabs.tabs.iter().map(|tab| tab.id).collect())
+                .map(|tabs| {
+                    tabs.tabs
+                        .iter()
+                        .filter(|tab| !tab.sleeping)
+                        .map(|tab| tab.id)
+                        .collect()
+                })
                 .unwrap_or_else(|| vec![MAIN_TAB_ID])
         };
         for tab_id in tab_ids {
+            // Tab bisa keburu ditidurkan pemeriksa hemat RAM
+            // selama jeda: jangan bangunkan lagi di sini.
+            let sleeping = {
+                let tabs_state = app.state::<Tabs>();
+                let tabs = tabs_state.0.lock().expect("kunci tab");
+                tabs.get(&profile_id)
+                    .and_then(|tabs| tabs.tab(tab_id))
+                    .map(|tab| tab.sleeping)
+                    .unwrap_or(true)
+            };
+            if sleeping {
+                continue;
+            }
             if let Err(e) = ensure_tab_webview(&app, &store, &profile_id, tab_id) {
                 if tab_id == MAIN_TAB_ID {
                     recover_after_open_failure(&app, &store, &profile_id);
@@ -2640,7 +3294,12 @@ async fn update_profile_route(
             match tabs.get_mut(&updated.id) {
                 Some(profile_tabs) => {
                     for tab in &mut profile_tabs.tabs {
-                        tab.loaded = true;
+                        // Tab tidur tetap tidur (bangun nanti
+                        // dengan proxy baru); loaded hanya untuk
+                        // tab hidup yang dibuat ulang sekarang.
+                        if !tab.sleeping {
+                            tab.loaded = true;
+                        }
                         tab.generation += 1;
                         tab.initial_url = tab.url.clone();
                     }
@@ -2829,7 +3488,7 @@ async fn activate_tab(
         let tabs_state = app.state::<Tabs>();
         let mut tabs = tabs_state.0.lock().expect("kunci tab");
         match tabs.get_mut(&id) {
-            Some(profile_tabs) => profile_tabs.activate(tab_id),
+            Some(profile_tabs) => profile_tabs.activate(tab_id, now_ms()),
             None => tab_id == MAIN_TAB_ID,
         }
     };
@@ -3292,6 +3951,40 @@ fn set_profile_zoom(
     Ok(zoom)
 }
 
+/// Pengaturan hemat RAM saat ini untuk sidebar frontend.
+#[tauri::command]
+fn get_memory_settings(store: State<'_, MemoryStore>) -> MemorySettings {
+    store.snapshot()
+}
+
+/// Simpan pengaturan hemat RAM dari sidebar (mode
+/// Hemat/Seimbang/Tanpa tidur + preset menit tab/profil).
+/// Nilai disanitasi di Rust (`MemorySettings::sanitized`),
+/// persisten di memory-settings.json, dan pemeriksa langsung
+/// dijalankan di thread terpisah supaya ambang yang baru
+/// diperkecil segera berlaku tanpa menunggu putaran berkala.
+/// Mengembalikan pengaturan yang benar-benar dipakai.
+#[tauri::command]
+fn set_memory_settings(
+    app: AppHandle,
+    store: State<'_, MemoryStore>,
+    mode: String,
+    tab_minutes: u64,
+    profile_minutes: u64,
+) -> Result<MemorySettings, String> {
+    let settings = MemorySettings {
+        mode,
+        tab_minutes,
+        profile_minutes,
+    }
+    .sanitized();
+    store.save(&settings)?;
+    *store.settings.lock().expect("kunci pengaturan hemat RAM") = settings.clone();
+    let handle = app.clone();
+    std::thread::spawn(move || sleep_sweep(&handle));
+    Ok(settings)
+}
+
 /// Simpan bahasa UI dari frontend (persistensi localStorage di sana)
 /// untuk judul jendela halaman katalog. Nilai selain "id" dianggap
 /// English (default). Tidak menyentuh webview profil sama sekali.
@@ -3322,6 +4015,8 @@ pub fn run() {
             let app_data = app.path().app_data_dir()?;
             fs::create_dir_all(&app_data)?;
             app.manage(SupporterStore::load(&app_data));
+            app.manage(MemoryStore::load(&app_data));
+            app.manage(WebviewLifecycle(Mutex::new(())));
             app.manage(ProfileStore::load(app_data));
             app.manage(ActiveProfile(Mutex::new(None)));
             app.manage(SkillMode(Mutex::new(false)));
@@ -3354,6 +4049,19 @@ pub fn run() {
                     if let Some(first) = store.snapshot().into_iter().next() {
                         let _ = activate_profile(&handle, &store, &first);
                     }
+                });
+            }
+
+            // Pemeriksa hemat RAM berkala: thread terpisah yang
+            // tidur 30 detik antar putaran, tidak memblokir UI.
+            // Putaran pertama setelah 30 detik; profil/tab yang
+            // baru dibuka cap waktunya segar, jadi tidak ada yang
+            // langsung ditidurkan saat aplikasi baru mulai.
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(MEMORY_SWEEP_INTERVAL_SECS));
+                    sleep_sweep(&handle);
                 });
             }
 
@@ -3397,6 +4105,8 @@ pub fn run() {
             open_external_url,
             export_profiles,
             set_profile_zoom,
+            get_memory_settings,
+            set_memory_settings,
             set_language
         ])
         .run(tauri::generate_context!())
@@ -3814,6 +4524,8 @@ mod tests {
             opener_tab_id: opener,
             last_used_seq: 0,
             creating: false,
+            sleeping: false,
+            last_seen_ms: 0,
             generation: 0,
         }
     }
@@ -3824,7 +4536,7 @@ mod tests {
         assert_eq!(tabs.tabs.len(), 1);
         assert_eq!(tabs.active_tab_id, MAIN_TAB_ID);
         assert!(tabs.tab(MAIN_TAB_ID).unwrap().is_main());
-        assert!(tabs.close_tab(MAIN_TAB_ID, None).is_none());
+        assert!(tabs.close_tab(MAIN_TAB_ID, None, 1_000).is_none());
         assert_eq!(tabs.tabs.len(), 1);
     }
 
@@ -3844,25 +4556,25 @@ mod tests {
         assert_eq!((a, b, c), (1, 2, 3));
         assert_eq!(tabs.active_tab_id, c);
         // Aktivasi tab lama tidak mengubah urutan tampil.
-        assert!(tabs.activate(a));
+        assert!(tabs.activate(a, 1_000));
         assert_eq!(
             tabs.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
             vec![MAIN_TAB_ID, a, b, c]
         );
-        assert!(!tabs.activate(999));
+        assert!(!tabs.activate(999, 1_000));
         // Tutup tab non-aktif: tab aktif tidak berubah.
-        assert_eq!(tabs.close_tab(c, None).unwrap().id, c);
+        assert_eq!(tabs.close_tab(c, None, 1_000).unwrap().id, c);
         assert_eq!(tabs.active_tab_id, a);
         // Tutup tab aktif tanpa preferensi: tetangga sebelumnya.
-        assert_eq!(tabs.close_tab(a, None).unwrap().id, a);
+        assert_eq!(tabs.close_tab(a, None, 1_000).unwrap().id, a);
         assert_eq!(tabs.active_tab_id, MAIN_TAB_ID);
         // Preferensi opener menang atas tetangga.
-        assert!(tabs.activate(b));
+        assert!(tabs.activate(b, 1_000));
         let (d, _) = tabs.add_tab(
             extra_tab("https://example.com/d", Some(MAIN_TAB_ID), None),
             Some(MAIN_TAB_ID),
         );
-        assert_eq!(tabs.close_tab(d, Some(MAIN_TAB_ID)).unwrap().id, d);
+        assert_eq!(tabs.close_tab(d, Some(MAIN_TAB_ID), 1_000).unwrap().id, d);
         assert_eq!(tabs.active_tab_id, MAIN_TAB_ID);
         // Id tidak pernah dipakai ulang.
         let (e, _) = tabs.add_tab(
@@ -3888,8 +4600,8 @@ mod tests {
         // Tab ekstra tertua (ids[0]) dipakai lagi -> bukan korban;
         // ids[1] yang paling lama tidak dipakai jadi korban, walau
         // tab aktif saat membuka adalah ids terakhir.
-        assert!(tabs.activate(ids[0]));
-        assert!(tabs.activate(*ids.last().unwrap()));
+        assert!(tabs.activate(ids[0], 1_000));
+        assert!(tabs.activate(*ids.last().unwrap(), 1_000));
         let (new_id, evicted) = tabs.add_tab(
             extra_tab("https://example.com/new", Some(MAIN_TAB_ID), None),
             Some(MAIN_TAB_ID),
@@ -3909,7 +4621,7 @@ mod tests {
             .filter(|id| *id != ids[0] && *id != MAIN_TAB_ID)
             .collect::<Vec<_>>()
         {
-            assert!(tabs.activate(id));
+            assert!(tabs.activate(id, 1_000));
         }
         let (_, evicted) = tabs.add_tab(
             extra_tab("https://example.com/nested", Some(ids[0]), None),
@@ -3944,9 +4656,342 @@ mod tests {
         assert_eq!(tabs.find_by_token("rvtidakada"), None);
         // Tab token yang ditutup tidak ditemukan lagi: location
         // berikutnya jendela palsu itu tidak menghidupkan tab.
-        assert!(tabs.close_tab(a, Some(MAIN_TAB_ID)).is_some());
+        assert!(tabs.close_tab(a, Some(MAIN_TAB_ID), 1_000).is_some());
         assert_eq!(tabs.find_by_token("rvtokena"), None);
         assert_eq!(tabs.find_by_token("rvtokenb"), Some(b));
+    }
+
+    fn memory_settings(mode: &str, tab_minutes: u64, profile_minutes: u64) -> MemorySettings {
+        MemorySettings {
+            mode: mode.to_string(),
+            tab_minutes,
+            profile_minutes,
+        }
+        .sanitized()
+    }
+
+    /// Tab ekstra biasa (link target=_blank: armed, tanpa token,
+    /// bukan from_main) terakhir dilihat pada `last_seen_ms`.
+    fn idle_extra_tab(last_seen_ms: u64) -> TabState {
+        let mut tab = extra_tab("https://example.com/demo", Some(MAIN_TAB_ID), None);
+        tab.id = 7;
+        tab.last_seen_ms = last_seen_ms;
+        tab
+    }
+
+    #[test]
+    fn memory_settings_default_balanced_and_sanitized() {
+        // Default Seimbang 30/60: perilaku lama tidak berubah
+        // diam-diam dengan ambang agresif.
+        let default = MemorySettings::default();
+        assert_eq!(default.mode, "balanced");
+        assert_eq!((default.tab_minutes, default.profile_minutes), (30, 60));
+        assert!(default.enabled());
+        // Hemat preset 5/15, Tanpa tidur mati tapi menit disimpan.
+        assert_eq!(MemorySettings::preset_minutes("saving"), (5, 15));
+        assert_eq!(MemorySettings::preset_minutes("balanced"), (30, 60));
+        assert!(!memory_settings("off", 5, 15).enabled());
+        assert_eq!(memory_settings("off", 5, 15).tab_minutes, 5);
+        // Mode/menit asing jatuh ke default mode, tidak ke 0.
+        let foreign = memory_settings("turbo", 0, 9999);
+        assert_eq!(foreign.mode, "balanced");
+        assert_eq!((foreign.tab_minutes, foreign.profile_minutes), (30, 60));
+        let foreign_saving = memory_settings("saving", 7, 7);
+        assert_eq!(
+            (foreign_saving.tab_minutes, foreign_saving.profile_minutes),
+            (5, 15)
+        );
+        // Preset pilihan pengguna dipertahankan apa adanya.
+        let custom = memory_settings("balanced", 10, 120);
+        assert_eq!((custom.tab_minutes, custom.profile_minutes), (10, 120));
+        // File lama/rusak: field hilang = default Seimbang.
+        let loaded: MemorySettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(loaded.sanitized(), MemorySettings::default());
+    }
+
+    #[test]
+    fn tab_sleep_thresholds_per_mode() {
+        let minute = 60_000_u64;
+        let seen = 1_000_000_u64;
+        let tab = idle_extra_tab(seen);
+        // Seimbang: 29 mnt belum, tepat 30 mnt tidur.
+        let balanced = memory_settings("balanced", 30, 60);
+        assert!(!tab_should_sleep(
+            &balanced,
+            seen + 29 * minute,
+            &tab,
+            false,
+            true,
+            false
+        ));
+        assert!(tab_should_sleep(
+            &balanced,
+            seen + 30 * minute,
+            &tab,
+            false,
+            true,
+            false
+        ));
+        // Hemat: ambang tab 5 mnt.
+        let saving = memory_settings("saving", 5, 15);
+        assert!(!tab_should_sleep(
+            &saving,
+            seen + 4 * minute,
+            &tab,
+            false,
+            true,
+            false
+        ));
+        assert!(tab_should_sleep(
+            &saving,
+            seen + 5 * minute,
+            &tab,
+            false,
+            true,
+            false
+        ));
+        // Menit pilihan pengguna menang atas preset mode.
+        let custom = memory_settings("balanced", 10, 60);
+        assert!(tab_should_sleep(
+            &custom,
+            seen + 10 * minute,
+            &tab,
+            false,
+            true,
+            false
+        ));
+        // Tanpa tidur: tidak pernah, seberapa lama pun.
+        let off = memory_settings("off", 5, 15);
+        assert!(!tab_should_sleep(
+            &off,
+            seen + 10_000 * minute,
+            &tab,
+            false,
+            false,
+            false
+        ));
+        // Cap waktu belum diketahui (0) tidak langsung tidur.
+        assert!(!tab_should_sleep(
+            &saving,
+            seen + 10_000 * minute,
+            &idle_extra_tab(0),
+            false,
+            true,
+            false
+        ));
+    }
+
+    #[test]
+    fn tab_sleep_never_active_main_or_download() {
+        let minute = 60_000_u64;
+        let seen = 1_000_000_u64;
+        let later = seen + 600 * minute;
+        let saving = memory_settings("saving", 5, 15);
+        let tab = idle_extra_tab(seen);
+        // Tab aktif profil aktif (sedang dilihat) tidak tidur.
+        assert!(!tab_should_sleep(&saving, later, &tab, true, true, false));
+        // Tab aktif profil tidak aktif boleh tidur (tidak dilihat).
+        assert!(tab_should_sleep(&saving, later, &tab, true, false, false));
+        // Tab utama tidak tidur lewat jalur tab — termasuk tab
+        // utama profil aktif yang tidak pernah tidur; tab utama
+        // profil tidak aktif hanya tidur lewat tidur profil.
+        let mut main = TabState::main();
+        main.last_seen_ms = seen;
+        assert!(!tab_should_sleep(&saving, later, &main, true, true, false));
+        assert!(!tab_should_sleep(
+            &saving, later, &main, false, false, false
+        ));
+        // Unduhan berjalan, sedang dibuat, dan sudah tidur aman.
+        assert!(!tab_should_sleep(&saving, later, &tab, false, true, true));
+        let mut creating = tab.clone();
+        creating.creating = true;
+        assert!(!tab_should_sleep(
+            &saving, later, &creating, false, true, false
+        ));
+        let mut sleeping = tab.clone();
+        sleeping.sleeping = true;
+        assert!(!tab_should_sleep(
+            &saving, later, &sleeping, false, true, false
+        ));
+    }
+
+    #[test]
+    fn tab_sleep_never_unfinished_authorization() {
+        let minute = 60_000_u64;
+        let seen = 1_000_000_u64;
+        let later = seen + 600 * minute;
+        let saving = memory_settings("saving", 5, 15);
+        // Popup konektor/MCP window.open: token jendela palsu
+        // masih hidup, callback belum selesai.
+        let mut popup = idle_extra_tab(seen);
+        popup.open_token = Some("rvtoken".to_string());
+        assert!(tab_auth_protected(&popup));
+        assert!(!tab_should_sleep(
+            &saving, later, &popup, false, true, false
+        ));
+        // Rantai login dari tab utama: armed + from_main.
+        let mut chain = idle_extra_tab(seen);
+        chain.armed = true;
+        chain.from_main = true;
+        assert!(tab_auth_protected(&chain));
+        assert!(!tab_should_sleep(
+            &saving, later, &chain, false, false, false
+        ));
+        // Armed saja (Tes IP / target=_blank) bukan otorisasi.
+        let mut armed_only = idle_extra_tab(seen);
+        armed_only.armed = true;
+        assert!(!tab_auth_protected(&armed_only));
+        assert!(tab_should_sleep(
+            &saving,
+            later,
+            &armed_only,
+            false,
+            true,
+            false
+        ));
+        // from_main tanpa armed (belum keluar muse.ai) bukan
+        // callback yang menunggu: boleh tidur.
+        let mut from_main_only = idle_extra_tab(seen);
+        from_main_only.armed = false;
+        from_main_only.from_main = true;
+        assert!(!tab_auth_protected(&from_main_only));
+        assert!(tab_should_sleep(
+            &saving,
+            later,
+            &from_main_only,
+            false,
+            true,
+            false
+        ));
+    }
+
+    #[test]
+    fn profile_sleep_thresholds_and_protection() {
+        let minute = 60_000_u64;
+        let seen = 1_000_000_u64;
+        let mut tabs = ProfileTabs::new();
+        tabs.last_active_ms = seen;
+        // Seimbang profil 60 mnt: 59 belum, 60 tidur.
+        let balanced = memory_settings("balanced", 30, 60);
+        assert!(!profile_should_sleep(
+            &balanced,
+            seen + 59 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        assert!(profile_should_sleep(
+            &balanced,
+            seen + 60 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        // Hemat profil 15 mnt; Tanpa tidur tidak pernah.
+        let saving = memory_settings("saving", 5, 15);
+        assert!(profile_should_sleep(
+            &saving,
+            seen + 15 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        let off = memory_settings("off", 5, 15);
+        assert!(!profile_should_sleep(
+            &off,
+            seen + 10_000 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        // Profil aktif tidak pernah tidur.
+        assert!(!profile_should_sleep(
+            &saving,
+            seen + 600 * minute,
+            &tabs,
+            true,
+            false
+        ));
+        // Sudah tidur / cap waktu belum diketahui: tidak lagi.
+        tabs.sleeping = true;
+        assert!(!profile_should_sleep(
+            &saving,
+            seen + 600 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        tabs.sleeping = false;
+        tabs.last_active_ms = 0;
+        assert!(!profile_should_sleep(
+            &saving,
+            seen + 600 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        tabs.last_active_ms = seen;
+        // Unduhan berjalan menahan tidur profil.
+        assert!(!profile_should_sleep(
+            &saving,
+            seen + 600 * minute,
+            &tabs,
+            false,
+            true
+        ));
+        // Tab otorisasi belum selesai menahan tidur profil utuh.
+        let (auth_id, _) = tabs.add_tab(
+            extra_tab(
+                "https://accounts.example.com/auth",
+                Some(MAIN_TAB_ID),
+                Some("rvtoken"),
+            ),
+            Some(MAIN_TAB_ID),
+        );
+        assert!(!profile_should_sleep(
+            &saving,
+            seen + 600 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        assert!(tabs.close_tab(auth_id, Some(MAIN_TAB_ID), seen).is_some());
+        assert!(profile_should_sleep(
+            &saving,
+            seen + 600 * minute,
+            &tabs,
+            false,
+            false
+        ));
+        // Semua tab sudah tidur: tidak ada yang perlu ditutup lagi.
+        for tab in &mut tabs.tabs {
+            tab.sleeping = true;
+        }
+        assert!(!profile_should_sleep(
+            &saving,
+            seen + 600 * minute,
+            &tabs,
+            false,
+            false
+        ));
+    }
+
+    #[test]
+    fn tab_activation_stamps_outgoing_and_incoming() {
+        let mut tabs = ProfileTabs::new();
+        let (a, _) = tabs.add_tab(
+            extra_tab("https://example.com/a", Some(MAIN_TAB_ID), None),
+            Some(MAIN_TAB_ID),
+        );
+        // Pindah ke tab utama pada t=5000: tab ekstra yang
+        // ditinggalkan dicap 5000 (ambang tidurnya dari sana).
+        assert!(tabs.activate(MAIN_TAB_ID, 5_000));
+        assert_eq!(tabs.tab(a).unwrap().last_seen_ms, 5_000);
+        assert_eq!(tabs.tab(MAIN_TAB_ID).unwrap().last_seen_ms, 5_000);
+        // Kembali ke tab ekstra pada t=9000: tab utama dicap 9000.
+        assert!(tabs.activate(a, 9_000));
+        assert_eq!(tabs.tab(MAIN_TAB_ID).unwrap().last_seen_ms, 9_000);
+        assert_eq!(tabs.tab(a).unwrap().last_seen_ms, 9_000);
     }
 
     #[test]

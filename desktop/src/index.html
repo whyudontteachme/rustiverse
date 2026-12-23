@@ -92,6 +92,34 @@
       <span id="supporter-badge" class="supporter-badge" hidden></span>
       <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
     </div>
+    <!-- Hemat RAM: mode + ambang menit tidur tab/profil.
+         Pengaturan persisten di Rust (memory-settings.json);
+         default Seimbang. Tab tidur dimuat ulang saat dibuka,
+         tab otorisasi/unduhan tidak pernah ditidurkan. -->
+    <div class="memory-settings" role="group" aria-label="Memory saver" data-i18n-aria="memoryLabel">
+      <span class="mono lang-label" data-i18n="memoryLabel">Memory saver</span>
+      <div class="memory-modes">
+        <button class="memory-mode" type="button" data-memory-mode="saving"
+                aria-pressed="false" data-i18n="memorySaving">Saver</button>
+        <button class="memory-mode" type="button" data-memory-mode="balanced"
+                aria-pressed="true" data-i18n="memoryBalanced">Balanced</button>
+        <button class="memory-mode" type="button" data-memory-mode="off"
+                aria-pressed="false" data-i18n="memoryOff">Never sleep</button>
+      </div>
+      <div class="memory-times">
+        <label class="memory-time">
+          <span data-i18n="memoryTabAfter">Tabs after</span>
+          <select id="memory-tab-minutes" aria-label="Tabs sleep after"
+                  data-i18n-aria="memoryTabAfter"></select>
+        </label>
+        <label class="memory-time">
+          <span data-i18n="memoryProfileAfter">Profiles after</span>
+          <select id="memory-profile-minutes" aria-label="Profiles sleep after"
+                  data-i18n-aria="memoryProfileAfter"></select>
+        </label>
+      </div>
+      <p class="memory-note" data-i18n="memoryNote">Sleeping tabs reload when opened — drafts and scroll aren't kept. Sign-in tabs and downloads never sleep.</p>
+    </div>
     <div class="theme-picker" role="group" aria-label="Theme" data-i18n-aria="themeLabel">
       <span class="mono lang-label" data-i18n="themeLabel">Theme</span>
       <div class="theme-swatches">

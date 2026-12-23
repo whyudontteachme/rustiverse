@@ -1313,3 +1313,87 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
   border-radius: .45rem; padding: .15rem .5rem; cursor: pointer; font: inherit;
 }
 .dialog-note { opacity: .85; }
+
+/* ---------- Hemat RAM: tab/profil tidur + pengaturan sidebar ----------
+   Semua warna dari token tema aktif (4 tema): chip tidur redup
+   memakai --muted/--border, badge sidebar --accent-soft, kontrol
+   pengaturan mengikuti pola pemilih tema/lang. */
+.tab.sleeping { opacity: .62; font-style: italic; }
+.tab.sleeping:hover { opacity: .9; }
+.tab.sleeping.active { opacity: 1; font-style: normal; }
+.tab-sleep-badge {
+  flex: none;
+  margin-right: .35rem;
+  padding: .02rem .42rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: .66rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.row.sleeping .avatar { opacity: .55; }
+.row.sleeping .pname { color: var(--sidebar-muted); }
+.dot.sleeping { background: transparent; border: 1px solid var(--dot-off); }
+.sleep-badge {
+  flex: none;
+  padding: .02rem .42rem;
+  border: 1px solid var(--accent-soft-border);
+  border-radius: 999px;
+  color: var(--accent-soft);
+  font-size: .64rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.memory-settings { flex: none; display: flex; flex-direction: column; gap: .35rem; }
+.memory-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; }
+.memory-mode {
+  padding: .34rem .15rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--search-border);
+  background: none;
+  color: var(--sidebar-muted);
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.memory-mode:hover { color: var(--sidebar-text); border-color: var(--accent-soft); }
+.memory-mode[aria-pressed="true"] {
+  color: var(--accent-soft-ink);
+  border-color: var(--accent-soft);
+  background: var(--accent-soft);
+}
+.memory-times { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
+.memory-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  color: var(--sidebar-muted);
+  font-size: .72rem;
+  font-weight: 700;
+}
+.memory-time select {
+  min-width: 0;
+  padding: .22rem .3rem;
+  border: 1px solid var(--search-border);
+  border-radius: calc(var(--radius) / 2);
+  background: var(--search-bg);
+  color: var(--sidebar-text);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.memory-time select:disabled { opacity: .45; cursor: default; }
+.memory-note {
+  margin: 0;
+  color: var(--sidebar-faint);
+  font-size: .68rem;
+  line-height: 1.4;
+}

@@ -36,6 +36,13 @@
 // popup konektor/OAuth, tombol +/Ctrl+T) milik profil yang sama dan
 // hidup tanpa reload saat pindah tab/profil. Rust sumber kebenaran
 // state tab (event tabs-changed); frontend hanya render + shortcut.
+// Hemat RAM desktop: tab ekstra lama tidak dibuka dan profil
+// lama tidak aktif ditidurkan Rust (webview ditutup, sesi tetap
+// di disk); chip tab tidur redup + label tidur, profil tidur
+// ditandai di sidebar, klik memuat ulang URL/tab aktifnya.
+// Pengaturan mode Hemat/Seimbang/Tanpa tidur + preset menit di
+// sidebar, persisten di Rust (memory-settings.json), default
+// Seimbang tab 30/profil 60 menit.
 // Shortcut tab hanya tertangkap saat fokus di shell (sidebar/
 // toolbar/bar tab/halaman lokal) — di dalam webview anak tombol
 // + dan ✕ di bar tab adalah jalur yang selalu bisa diklik.
@@ -282,6 +289,16 @@ function tabIdForJump(tabs, digit) {
   const tab = tabs[digit - 1];
   return tab ? tab.id : null;
 }
+// Preset hemat RAM: pilihan menit yang boleh dipilih UI dan
+// preset menit tiap mode (cermin MEMORY_*_PRESETS /
+// preset_minutes di Rust; Rust tetap menyanitasi ulang).
+const MEMORY_TAB_PRESETS = [5, 10, 15, 30, 60];
+const MEMORY_PROFILE_PRESETS = [15, 30, 60, 120, 240];
+function memoryPreset(mode) {
+  if (mode === "saving") return { tabMinutes: 5, profileMinutes: 15 };
+  if (mode === "balanced") return { tabMinutes: 30, profileMinutes: 60 };
+  return null; // "off": menit terakhir dipertahankan
+}
 // [pure-helpers-end]
 
 // ---------- Dwibahasa EN (default) / ID ----------
@@ -316,6 +333,17 @@ const STRINGS = {
     tabMainTitle: "Main muse.ai tab — always open",
     tabNoProfile: "No profile open",
     tabAria: "Tab {label}",
+    tabSleepingBadge: "sleeping",
+    tabSleepingTitle: "Sleeping to save memory — click to reload. Draft and scroll aren't kept.\n{url}",
+    tabSleepingAria: "Tab {label}, sleeping, click to reload",
+    memoryLabel: "Memory saver",
+    memorySaving: "Saver",
+    memoryBalanced: "Balanced",
+    memoryOff: "Never sleep",
+    memoryTabAfter: "Tabs after",
+    memoryProfileAfter: "Profiles after",
+    memoryMinutes: "{n} min",
+    memoryNote: "Sleeping tabs reload when opened — drafts and scroll aren't kept. Sign-in tabs and downloads never sleep.",
     downloadStarted: "Downloading {file}…",
     downloadSaved: "Saved to Downloads: {file}",
     downloadFailed: "Download failed: {file}",
@@ -358,9 +386,13 @@ const STRINGS = {
     profileStatusActive: "active",
     profileStatusReady: "ready, separate session",
     profileStatusSeparate: "separate session",
+    profileStatusSleeping: "sleeping to save memory, click to reload",
+    profileSleepingBadge: "sleeping",
+    profileSleepingTitle: "Sleeping to save memory — click to reload this profile. Its login session stays on this computer.",
     profileAria: "Profile {name}, {status}",
     webviewAlive: "Profile webview is alive",
     webviewNotOpened: "Not opened yet",
+    webviewSleeping: "Profile is sleeping to save memory",
     renameProfileTitle: "Rename profile {name}",
     deleteProfileTitle: "Delete profile {name}",
     deleteDialogTitle: `Delete profile "{name}"?`,
@@ -605,6 +637,7 @@ custom skill with license and source attribution.`,
     importSettingsApplied: "Theme and language from the file were applied.",
     errExportInvalid: "export request was not valid",
     errExportWrite: "failed to write the export file ({detail})",
+    errSaveMemorySettings: "failed to save memory saver settings ({detail})",
   },
   id: {
     menuCatalogHint: "katalog",
@@ -632,6 +665,17 @@ custom skill with license and source attribution.`,
     tabMainTitle: "Tab utama muse.ai — selalu terbuka",
     tabNoProfile: "Belum ada profil terbuka",
     tabAria: "Tab {label}",
+    tabSleepingBadge: "tidur",
+    tabSleepingTitle: "Tidur untuk hemat RAM — klik untuk memuat ulang. Draft dan scroll tidak dipertahankan.\n{url}",
+    tabSleepingAria: "Tab {label}, tidur, klik untuk memuat ulang",
+    memoryLabel: "Hemat RAM",
+    memorySaving: "Hemat",
+    memoryBalanced: "Seimbang",
+    memoryOff: "Tanpa tidur",
+    memoryTabAfter: "Tab setelah",
+    memoryProfileAfter: "Profil setelah",
+    memoryMinutes: "{n} mnt",
+    memoryNote: "Tab tidur dimuat ulang saat dibuka — draft dan scroll tidak dipertahankan. Tab login dan unduhan tidak pernah ditidurkan.",
     downloadStarted: "Mengunduh {file}…",
     downloadSaved: "Tersimpan di Downloads: {file}",
     downloadFailed: "Unduhan gagal: {file}",
@@ -674,9 +718,13 @@ custom skill with license and source attribution.`,
     profileStatusActive: "aktif",
     profileStatusReady: "siap, sesi terpisah",
     profileStatusSeparate: "sesi terpisah",
+    profileStatusSleeping: "tidur untuk hemat RAM, klik untuk memuat ulang",
+    profileSleepingBadge: "tidur",
+    profileSleepingTitle: "Tidur untuk hemat RAM — klik untuk memuat ulang profil ini. Sesi loginnya tetap di komputer ini.",
     profileAria: "Profil {name}, {status}",
     webviewAlive: "Webview profil hidup",
     webviewNotOpened: "Belum dibuka",
+    webviewSleeping: "Profil tidur untuk hemat RAM",
     renameProfileTitle: "Ganti nama profil {name}",
     deleteProfileTitle: "Hapus profil {name}",
     deleteDialogTitle: `Hapus profil "{name}"?`,
@@ -920,6 +968,7 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     importSettingsApplied: "Tema dan bahasa dari file diterapkan.",
     errExportInvalid: "permintaan ekspor tidak valid",
     errExportWrite: "gagal menulis file ekspor ({detail})",
+    errSaveMemorySettings: "gagal menyimpan pengaturan hemat RAM ({detail})",
   },
 };
 
@@ -976,6 +1025,7 @@ const BACKEND_ERROR_KEYS = {
   save_supporter: "errSaveSupporter",
   export_invalid: "errExportInvalid",
   export_write: "errExportWrite",
+  save_memory_settings: "errSaveMemorySettings",
 };
 
 function backendErrorText(error) {
@@ -1047,6 +1097,8 @@ const quickInputEl = document.getElementById("quick-input");
 const quickListEl = document.getElementById("quick-list");
 const quickAddEl = document.getElementById("quick-add");
 const quickOpenEl = document.getElementById("quick-open");
+const memoryTabMinutesEl = document.getElementById("memory-tab-minutes");
+const memoryProfileMinutesEl = document.getElementById("memory-profile-minutes");
 
 let profiles = [];
 let tabState = null; // { profile_id, active_tab_id, tabs[] } profil aktif dari Rust
@@ -1073,6 +1125,7 @@ let profileQuery = ""; // pencarian profil di sidebar
 let supporter = null; // { tier, limit, count } dari Rust; null = belum termuat
 let supporterReturnFocus = null; // tombol yang membuka modal supporter
 let supporterLimitHit = false; // modal dibuka karena kena batas akun
+let memorySettings = { mode: "balanced", tab_minutes: 30, profile_minutes: 60 }; // dari Rust, default Seimbang
 // Pesan error/notice disimpan sebagai fungsi render, bukan teks jadi,
 // supaya toggle bahasa menerjemahkan ulang yang sedang tampil.
 let errorRender = null;
@@ -1334,17 +1387,31 @@ function renderTabs() {
   tabListEl.replaceChildren(...tabs.map((tab) => {
     const label = tabLabel(tab);
     const el = document.createElement("div");
-    el.className = "tab" + (tab.active ? " active" : "");
+    el.className = "tab" + (tab.active ? " active" : "")
+      + (tab.sleeping ? " sleeping" : "");
     el.setAttribute("role", "tab");
     el.setAttribute("aria-selected", tab.active ? "true" : "false");
     const main = document.createElement("button");
     main.type = "button";
     main.className = "tab-label";
     main.textContent = label;
-    main.title = tab.is_main ? `${t("tabMainTitle")}\n${tab.url}` : tab.url;
-    main.setAttribute("aria-label", t("tabAria", { label }));
+    // Tab tidur: chip redup + label tidur + tooltip jujur
+    // (klik memuat ulang URL, draft/scroll tidak dipertahankan).
+    main.title = tab.sleeping
+      ? t("tabSleepingTitle", { url: tab.url })
+      : tab.is_main ? `${t("tabMainTitle")}\n${tab.url}` : tab.url;
+    main.setAttribute("aria-label", tab.sleeping
+      ? t("tabSleepingAria", { label })
+      : t("tabAria", { label }));
     main.addEventListener("click", () => activateTab(tab.id));
     el.append(main);
+    if (tab.sleeping) {
+      const badge = document.createElement("span");
+      badge.className = "tab-sleep-badge";
+      badge.textContent = t("tabSleepingBadge");
+      badge.title = t("tabSleepingTitle", { url: tab.url });
+      el.append(badge);
+    }
     if (!tab.is_main) {
       const close = document.createElement("button");
       close.type = "button";
@@ -1470,18 +1537,23 @@ profileSearchEl.addEventListener("input", () => {
 
 function row(profile) {
   const el = document.createElement("div");
-  el.className = "row" + (profile.active && !skillMode ? " active" : "");
+  el.className = "row" + (profile.active && !skillMode ? " active" : "")
+    + (profile.sleeping ? " sleeping" : "");
 
   const main = document.createElement("button");
   main.className = "row-main";
   const status = t(
     profile.active
       ? "profileStatusActive"
-      : profile.loaded
-        ? "profileStatusReady"
-        : "profileStatusSeparate"
+      : profile.sleeping
+        ? "profileStatusSleeping"
+        : profile.loaded
+          ? "profileStatusReady"
+          : "profileStatusSeparate"
   );
-  main.title = `${profile.name} — ${status}`;
+  main.title = profile.sleeping
+    ? `${profile.name} — ${t("profileSleepingTitle")}`
+    : `${profile.name} — ${status}`;
   main.setAttribute(
     "aria-label",
     t("profileAria", { name: profile.name, status })
@@ -1512,12 +1584,22 @@ function row(profile) {
   route.className = "route " + (profile.has_proxy ? "vpn" : "direct");
   route.textContent = `${profile.has_proxy ? "⬢" : "○"} ${routeLabel(profile)}`;
   routeLine.append(route);
+  if (profile.sleeping) {
+    const badge = document.createElement("span");
+    badge.className = "sleep-badge";
+    badge.textContent = t("profileSleepingBadge");
+    badge.title = t("profileSleepingTitle");
+    routeLine.append(badge);
+  }
   meta.append(routeLine);
   body.append(meta);
 
   const dot = document.createElement("span");
-  dot.className = "dot" + (profile.loaded ? " on" : "");
-  dot.title = t(profile.loaded ? "webviewAlive" : "webviewNotOpened");
+  dot.className = "dot" + (profile.loaded ? " on" : "")
+    + (profile.sleeping ? " sleeping" : "");
+  dot.title = t(profile.sleeping
+    ? "webviewSleeping"
+    : profile.loaded ? "webviewAlive" : "webviewNotOpened");
   nameRow.append(dot);
   main.append(avatar, body);
   main.addEventListener("click", async () => {
@@ -1649,6 +1731,7 @@ function renderQuick() {
         row.append(el);
       };
       if (profile.active) pill(t("quickPillActive"));
+      else if (profile.sleeping) pill(t("profileSleepingBadge"), "open");
       else if (profile.loaded) pill(t("quickPillOpen"), "open");
       row.addEventListener("click", () => chooseQuick(profile));
       row.addEventListener("mousemove", () => {
@@ -3609,6 +3692,79 @@ document.getElementById("community-ask")
 document.getElementById("community-open")
   .addEventListener("click", () => openCommunityUrl(DISCUSSIONS_PAGE_URL));
 
+// ---------- Hemat RAM (pengaturan sidebar) ----------
+// Mode Hemat/Seimbang/Tanpa tidur + preset menit tab/profil,
+// persisten di Rust (memory-settings.json, default Seimbang
+// 30/60). Ganti mode memasang preset mode itu; ganti menit
+// sesudahnya memakai menit pilihan pengguna. Tanpa tidur:
+// pilihan menit nonaktif, menit terakhir dipertahankan.
+function renderMemorySettings() {
+  for (const btn of document.querySelectorAll("[data-memory-mode]")) {
+    btn.setAttribute(
+      "aria-pressed",
+      btn.dataset.memoryMode === memorySettings.mode ? "true" : "false"
+    );
+  }
+  const fill = (el, presets, value) => {
+    const hadFocus = document.activeElement === el;
+    el.replaceChildren(...presets.map((minutes) => {
+      const option = document.createElement("option");
+      option.value = String(minutes);
+      option.textContent = t("memoryMinutes", { n: minutes });
+      return option;
+    }));
+    el.value = String(value);
+    el.disabled = memorySettings.mode === "off";
+    if (hadFocus && !el.disabled) el.focus();
+  };
+  fill(memoryTabMinutesEl, MEMORY_TAB_PRESETS, memorySettings.tab_minutes);
+  fill(
+    memoryProfileMinutesEl,
+    MEMORY_PROFILE_PRESETS,
+    memorySettings.profile_minutes
+  );
+}
+
+async function saveMemorySettings(next) {
+  try {
+    memorySettings = await invoke("set_memory_settings", {
+      mode: next.mode,
+      tabMinutes: next.tab_minutes,
+      profileMinutes: next.profile_minutes,
+    });
+  } catch (e) {
+    showError(() => backendErrorText(e));
+  }
+  renderMemorySettings();
+}
+
+for (const btn of document.querySelectorAll("[data-memory-mode]")) {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.memoryMode;
+    if (mode === memorySettings.mode) return;
+    const preset = memoryPreset(mode);
+    saveMemorySettings({
+      mode,
+      tab_minutes: preset ? preset.tabMinutes : memorySettings.tab_minutes,
+      profile_minutes: preset
+        ? preset.profileMinutes
+        : memorySettings.profile_minutes,
+    });
+  });
+}
+memoryTabMinutesEl.addEventListener("change", () => {
+  saveMemorySettings({
+    ...memorySettings,
+    tab_minutes: Number(memoryTabMinutesEl.value),
+  });
+});
+memoryProfileMinutesEl.addEventListener("change", () => {
+  saveMemorySettings({
+    ...memorySettings,
+    profile_minutes: Number(memoryProfileMinutesEl.value),
+  });
+});
+
 function applyLanguage() {
   document.documentElement.lang = lang;
   for (const el of document.querySelectorAll("[data-i18n]")) {
@@ -3648,6 +3804,7 @@ function applyLanguage() {
   renderUpdateBanner();
   renderZoom();
   renderTabs();
+  renderMemorySettings();
   if (pendingDelete) {
     document.getElementById("delete-title").textContent =
       t("deleteDialogTitle", { name: pendingDelete.name });
@@ -3744,6 +3901,12 @@ applyLanguage();
 invoke("set_language", { lang }).catch(() => {});
 invoke("get_tabs")
   .then((state) => { tabState = state || null; renderTabs(); })
+  .catch(() => {});
+invoke("get_memory_settings")
+  .then((settings) => {
+    if (settings) memorySettings = settings;
+    renderMemorySettings();
+  })
   .catch(() => {});
 refresh();
 checkForUpdate();

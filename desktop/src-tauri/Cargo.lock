@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "rustiverse-desktop"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "rustiverse-core",
  "serde",

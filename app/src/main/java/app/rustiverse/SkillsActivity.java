@@ -662,7 +662,7 @@ public class SkillsActivity extends Activity {
         tagline.setLetterSpacing(0.12f);
         titles.addView(tagline);
 
-        TextView version = text("v1.0.6", 12, theme.badgeInk, true);
+        TextView version = text("v1.0.7", 12, theme.badgeInk, true);
         version.setTypeface(theme.labelTypeface());
         version.setPadding(Theme.dp(this, 10), Theme.dp(this, 5),
                 Theme.dp(this, 10), Theme.dp(this, 5));

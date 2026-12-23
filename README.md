@@ -10,12 +10,31 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.6 (versionCode 23), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.6, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.7 (versionCode 24), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.7, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.7
+
+- **macOS build follows later.** Like v1.0.3-v1.0.6, the macOS
+  installer is not in this release yet because GitHub's macOS
+  runners keep cancelling the job in the queue; it will be added
+  when the build gets through. Windows, Linux, and Android are
+  complete.
+- **Suspend on minimize (Windows desktop).** Minimizing the
+  window suspends the profile/tab WebViews with WebView2's
+  official TrySuspend and lowers their memory target, so RAM
+  is released while the app sits in the taskbar. Restoring
+  resumes without a reload — draft and scroll stay put.
+  Connector/MCP authorization tabs and running downloads are
+  never suspended.
+- **Aggressive Saver.** Saver mode now sleeps extra tabs after
+  2 minutes and inactive profiles after 5 minutes (desktop and
+  Android). Balanced stays 30/60, and existing custom settings
+  are kept as they are.
 
 ## What's new in v1.0.6
 

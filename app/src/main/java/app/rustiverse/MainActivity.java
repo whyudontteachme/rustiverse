@@ -411,7 +411,7 @@ public class MainActivity extends Activity {
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setGravity(Gravity.END);
-        TextView version = text("v1.0.6", 12, theme.badgeInk, true);
+        TextView version = text("v1.0.7", 12, theme.badgeInk, true);
         version.setTypeface(theme.labelTypeface());
         version.setPadding(Theme.dp(this, 10), Theme.dp(this, 5),
                 Theme.dp(this, 10), Theme.dp(this, 5));

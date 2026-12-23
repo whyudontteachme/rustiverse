@@ -10,12 +10,32 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.4 (versionCode 21), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.4, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.5 (versionCode 22), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.5, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.5
+
+- **macOS build follows later.** Like v1.0.3 and v1.0.4, the macOS
+  installer is not in this release yet because GitHub's macOS
+  runners keep cancelling the job in the queue; it will be added
+  when the build gets through. Windows, Linux, and Android are
+  complete.
+- **RAM saver (desktop + Android).** Extra tabs and inactive
+  profiles that have not been opened for a while now sleep: their
+  webviews close, only the URL is kept, and clicking them reloads
+  (login sessions stay on disk). The main muse.ai tab and the
+  active tab never sleep, and neither do unfinished connector/MCP
+  authorization tabs or tabs with a download running. Modes:
+  Saver / Balanced / Never sleep, default Balanced (tabs 30 min,
+  profiles 60 min) so existing behavior does not change silently;
+  Saver is 5/15 min. Sleeping tabs/profiles show a dimmed chip
+  with a sleeping badge. The active page itself is still ~200 MB —
+  that is muse.ai — the point is the total stays around 400 MB
+  even with many profiles and tabs.
 
 ## What's new in v1.0.4
 

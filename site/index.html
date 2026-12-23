@@ -439,7 +439,7 @@
       <circle cx="54" cy="54" r="6" class="lgdot"/>
     </svg>
     <span class="name">Rustiverse</span>
-    <span class="badge">v1.0.4</span>
+    <span class="badge">v1.0.5</span>
     <span class="spacer"></span>
     <div class="theme-picker" role="group" data-i18n-aria="themeAria" aria-label="Theme">
       <span class="mono theme-label" data-i18n="themeLabel">Theme</span>
@@ -577,6 +577,7 @@
       <div class="panel warn">
         <h3 data-i18n="statusT">Current status</h3>
         <ul>
+          <li data-i18n-html="st105"><strong>v1.0.5:</strong> RAM saver on desktop and Android — extra tabs and inactive profiles sleep after a while (Saver / Balanced / Never sleep, default Balanced), login sessions stay, connector/MCP authorization tabs and running downloads are never slept. The macOS build follows later — GitHub macOS runners keep cancelling it in the queue.</li>
           <li data-i18n-html="st104"><strong>v1.0.4:</strong> per-profile tabs on desktop and Android (external links and connector popups open as real tabs, MCP callbacks return to the profile that started them), toastr-style toasts on desktop, and locked profile deletes retried. The macOS build follows later — GitHub macOS runners keep cancelling it in the queue.</li>
           <li data-i18n-html="st103"><strong>v1.0.3:</strong> connector popups fixed (no more "allow pop-ups" when connecting Gmail), update check with a download banner, profile export/import, per-profile zoom on desktop, and a tier-aware supporter dialog. The macOS build follows later — GitHub macOS runners kept cancelling it in the queue.</li>
           <li data-i18n-html="st102"><strong>v1.0.2:</strong> Windows per-profile proxy fixed — a proxied profile now gets its own WebView2 environment, a failed profile no longer locks the UI, and the error box can be dismissed or jump straight to editing the route. On Windows the login session inside a proxied profile is separate, so you sign in again there.</li>
@@ -853,6 +854,8 @@
         id: "Yang disimpan aplikasi hanya daftar nama profil. Sesi login disimpan WebView di profilnya masing-masing, seperti di browser." },
       sec4: { en: "No API is used to control your account.", id: "Tidak ada API yang dipakai untuk mengendalikan akunmu." },
       statusT: { en: "Current status", id: "Status saat ini" },
+      st105: { en: `<strong>v1.0.5:</strong> RAM saver on desktop and Android — extra tabs and inactive profiles sleep after a while (Saver / Balanced / Never sleep, default Balanced), login sessions stay, connector/MCP authorization tabs and running downloads are never slept. The macOS build follows later — GitHub macOS runners keep cancelling it in the queue.`,
+        id: `<strong>v1.0.5:</strong> hemat RAM di desktop dan Android — tab ekstra dan profil tidak aktif tidur setelah beberapa lama (Hemat / Seimbang / Tanpa tidur, default Seimbang), sesi login tetap, tab otorisasi konektor/MCP dan unduhan berjalan tidak pernah ditidurkan. Build macOS menyusul — runner macOS GitHub terus membatalkannya di antrean.` },
       st104: { en: `<strong>v1.0.4:</strong> per-profile tabs on desktop and Android (external links and connector popups open as real tabs, MCP callbacks return to the profile that started them), toastr-style toasts on desktop, and locked profile deletes retried. The macOS build follows later — GitHub macOS runners keep cancelling it in the queue.`,
         id: `<strong>v1.0.4:</strong> tab per profil di desktop dan Android (link eksternal dan popup konektor jadi tab beneran, callback MCP balik ke profil yang memulai), toast ala toastr di desktop, dan hapus profil terkunci di-retry. Build macOS menyusul — runner macOS GitHub terus membatalkannya di antrean.` },
       st103: { en: `<strong>v1.0.3:</strong> connector popups fixed (no more "allow pop-ups" when connecting Gmail), update check with a download banner, profile export/import, per-profile zoom on desktop, and a tier-aware supporter dialog. The macOS build follows later — GitHub macOS runners kept cancelling it in the queue.`,

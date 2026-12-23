@@ -10,12 +10,30 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.5 (versionCode 22), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.5, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.0.6 (versionCode 23), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.0.6, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.0.6
+
+- **macOS build follows later.** Like v1.0.3-v1.0.5, the macOS
+  installer is not in this release yet because GitHub's macOS
+  runners keep cancelling the job in the queue; it will be added
+  when the build gets through. Windows, Linux, and Android are
+  complete.
+- **Sidebar fixed (desktop).** The account profile list gets the
+  main space again instead of being squeezed by the settings
+  sections below it. Export/import, Memory Saver, theme, and
+  language moved into a floating Settings panel that stays hidden
+  until the gear button is clicked (gear again, Escape, or click
+  outside closes it).
+- **Memory Saver settings actually save (desktop).** The
+  get/set memory-settings commands were missing from the ACL, so
+  changing the mode was rejected with a toast; both are now
+  registered, and identical error toasts no longer stack.
 
 ## What's new in v1.0.5
 

@@ -439,7 +439,7 @@
       <circle cx="54" cy="54" r="6" class="lgdot"/>
     </svg>
     <span class="name">Rustiverse</span>
-    <span class="badge">v1.0.7</span>
+    <span class="badge">v1.0.8</span>
     <span class="spacer"></span>
     <div class="theme-picker" role="group" data-i18n-aria="themeAria" aria-label="Theme">
       <span class="mono theme-label" data-i18n="themeLabel">Theme</span>
@@ -577,6 +577,7 @@
       <div class="panel warn">
         <h3 data-i18n="statusT">Current status</h3>
         <ul>
+          <li data-i18n-html="st108"><strong>v1.0.8:</strong> approval cards from background tasks now render without switching chats — Muse pages are no longer frozen when the app goes to the background, leaves to the profile list, or preloads (Android), and restoring or refocusing the desktop window shows a waiting approval immediately without a reload. The macOS build follows later if it does not make this release.</li>
           <li data-i18n-html="st107"><strong>v1.0.7:</strong> Windows desktop suspends profile/tab WebViews when minimized (WebView2 TrySuspend + low memory target) and resumes without a reload, draft and scroll intact; connector/MCP authorization tabs and running downloads are never suspended. Saver mode is more aggressive: extra tabs sleep after 2 minutes, inactive profiles after 5 (desktop and Android). The macOS universal installer is included this time.</li>
           <li data-i18n-html="st106"><strong>v1.0.6:</strong> desktop sidebar fixed — the account profile list gets the main space again, and export/import, Memory Saver, theme, and language moved into a floating Settings panel that stays hidden until the gear is clicked. Memory Saver settings now actually save (the commands were missing from the ACL), and identical error toasts no longer stack. The macOS build follows later — GitHub macOS runners keep cancelling it in the queue.</li>
           <li data-i18n-html="st105"><strong>v1.0.5:</strong> RAM saver on desktop and Android — extra tabs and inactive profiles sleep after a while (Saver / Balanced / Never sleep, default Balanced), login sessions stay, connector/MCP authorization tabs and running downloads are never slept. The macOS build follows later — GitHub macOS runners keep cancelling it in the queue.</li>
@@ -856,6 +857,8 @@
         id: "Yang disimpan aplikasi hanya daftar nama profil. Sesi login disimpan WebView di profilnya masing-masing, seperti di browser." },
       sec4: { en: "No API is used to control your account.", id: "Tidak ada API yang dipakai untuk mengendalikan akunmu." },
       statusT: { en: "Current status", id: "Status saat ini" },
+      st108: { en: `<strong>v1.0.8:</strong> approval cards from background tasks now render without switching chats — Muse pages are no longer frozen when the app goes to the background, leaves to the profile list, or preloads (Android), and restoring or refocusing the desktop window shows a waiting approval immediately without a reload. The macOS build follows later if it does not make this release.`,
+        id: `<strong>v1.0.8:</strong> kartu persetujuan dari tugas latar sekarang tampil tanpa harus pindah chat — halaman Muse tidak lagi dibekukan saat aplikasi ke latar, keluar ke daftar profil, atau preload (Android), dan restore/fokus ulang jendela desktop langsung menampilkan persetujuan yang menunggu tanpa reload. Build macOS menyusul bila tidak ikut rilis ini.` },
       st107: { en: `<strong>v1.0.7:</strong> Windows desktop suspends profile/tab WebViews when minimized (WebView2 TrySuspend + low memory target) and resumes without a reload, draft and scroll intact; connector/MCP authorization tabs and running downloads are never suspended. Saver mode is more aggressive: extra tabs sleep after 2 minutes, inactive profiles after 5 (desktop and Android). The macOS universal installer is included this time.`,
         id: `<strong>v1.0.7:</strong> desktop Windows membekukan WebView profil/tab saat minimize (TrySuspend WebView2 + target memori rendah) dan melanjutkan tanpa reload, draft dan scroll utuh; tab otorisasi konektor/MCP dan unduhan berjalan tidak pernah dibekukan. Mode Hemat lebih agresif: tab ekstra tidur setelah 2 menit, profil tidak aktif setelah 5 menit (desktop dan Android). Installer universal macOS kali ini ikut tayang.` },
       st106: { en: `<strong>v1.0.6:</strong> desktop sidebar fixed — the account profile list gets the main space again, and export/import, Memory Saver, theme, and language moved into a floating Settings panel that stays hidden until the gear is clicked. Memory Saver settings now actually save (the commands were missing from the ACL), and identical error toasts no longer stack. The macOS build follows later — GitHub macOS runners keep cancelling it in the queue.`,

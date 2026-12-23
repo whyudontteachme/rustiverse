@@ -606,8 +606,13 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         String query = switcherQuery.trim().toLowerCase(java.util.Locale.ROOT);
         java.util.List<Profiles.Profile> visible = new java.util.ArrayList<>();
         for (Profiles.Profile p : profiles) {
+            Profiles.Meta searchMeta = Profiles.meta(this, p.id);
             if (query.isEmpty()
-                    || p.name.toLowerCase(java.util.Locale.ROOT).contains(query)) {
+                    || p.name.toLowerCase(java.util.Locale.ROOT).contains(query)
+                    || searchMeta.role.toLowerCase(java.util.Locale.ROOT)
+                            .contains(query)
+                    || searchMeta.taskNote.toLowerCase(java.util.Locale.ROOT)
+                            .contains(query)) {
                 visible.add(p);
             }
         }
@@ -733,7 +738,19 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         // Sub-baris switcher: label jalur + status sesi.
         Profiles.Meta meta = Profiles.meta(this, p.id);
         TextView sub = new TextView(this);
-        sub.setText(meta.routeLabel(this));
+        String activity = ActivityTracker.statusFor(p.id, active);
+        String activityLabel = Strings.t(this,
+                "active".equals(activity) ? "activity_active"
+                        : "sleeping".equals(activity)
+                            ? "activity_sleeping" : "activity_idle");
+        StringBuilder subText = new StringBuilder();
+        if (!meta.role.isEmpty()) subText.append(meta.role).append(" · ");
+        subText.append(activityLabel).append(" · ")
+                .append(meta.routeLabel(this));
+        if (!meta.taskNote.isEmpty()) {
+            subText.append(" · ").append(meta.taskNote);
+        }
+        sub.setText(subText.toString());
         sub.setTextColor(theme.muted);
         sub.setTextSize(12);
         sub.setSingleLine(true);
@@ -755,7 +772,10 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             pills.addView(pill(Strings.t(this, "pill_sleeping"),
                     theme.activeBg, theme.accentSoft));
         } else if (WebViewPool.isAlive(p.id)) {
-            pills.addView(pill(Strings.t(this, "pill_open"),
+            boolean recent = "active".equals(
+                    ActivityTracker.statusFor(p.id, false));
+            pills.addView(pill(Strings.t(this, recent
+                            ? "pill_activity_active" : "pill_activity_idle"),
                     theme.activeBg, theme.accentSoft));
         }
         row.addView(pills);
@@ -1248,6 +1268,9 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             public void onPageStarted(WebView view, String url,
                                       android.graphics.Bitmap favicon) {
                 String host = ProfileTabs.hostOf(url);
+                if (ProfileTabs.isMuseHost(host)) {
+                    ActivityTracker.mark(tab.profileId);
+                }
                 if (host != null) {
                     tab.domain = host;
                     if (!ProfileTabs.isMuseHost(host)) tab.armed = true;
@@ -1287,6 +1310,13 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onReceivedTitle(WebView view, String title) {
+                if (ProfileTabs.isMuseHost(tab.domain)) {
+                    ActivityTracker.mark(tab.profileId);
+                }
+            }
+
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 tab.progress = newProgress;

@@ -160,6 +160,77 @@ struct Profile {
     /// (`sanitize_zoom`), jadi edit tangan tidak merusak sesi.
     #[serde(default = "default_zoom")]
     zoom: f64,
+    /// Label peran bebas Tim Profil, mis. "Software Engineer".
+    /// Profil lama tanpa field ini = kosong aman.
+    #[serde(default)]
+    role: String,
+    /// Catatan tugas manual satu baris per profil.
+    #[serde(default)]
+    task_note: String,
+}
+
+/// Rapikan teks bebas peran/catatan: kontrol jadi spasi, spasi
+/// beruntun diciutkan, dibatasi panjang (karakter).
+fn sanitize_profile_text(raw: &str, max_chars: usize) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(max_chars)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+const ROLE_MAX_CHARS: usize = 40;
+const TASK_NOTE_MAX_CHARS: usize = 120;
+/// Jendela heuristik aktivitas: sinyal generik halaman muse.ai
+/// (judul berubah/navigasi/selesai muat) dalam rentang ini =
+/// status "active". Bukan klaim Muse sedang bekerja.
+const ACTIVITY_WINDOW_MS: u64 = 90_000;
+
+/// Status heuristik jujur: sleeping / active / idle.
+fn activity_status(
+    sleeping: bool,
+    loaded: bool,
+    is_active_profile: bool,
+    last_activity_ms: u64,
+    now: u64,
+) -> &'static str {
+    if sleeping {
+        "sleeping"
+    } else if loaded
+        && (is_active_profile
+            || (last_activity_ms > 0 && now.saturating_sub(last_activity_ms) <= ACTIVITY_WINDOW_MS))
+    {
+        "active"
+    } else {
+        "idle"
+    }
+}
+
+/// Cap waktu sinyal aktivitas generik terakhir per profil.
+/// Isi halaman/judul tidak pernah disimpan, hanya cap waktunya.
+struct ActivityTracker(Mutex<HashMap<String, u64>>);
+
+fn mark_profile_activity(app: &AppHandle, profile_id: &str) {
+    let now = now_ms();
+    let transitioned = {
+        let tracker = app.state::<ActivityTracker>();
+        let mut map = tracker.0.lock().expect("kunci aktivitas profil");
+        let previous = map.insert(profile_id.to_string(), now).unwrap_or(0);
+        previous == 0 || now.saturating_sub(previous) > ACTIVITY_WINDOW_MS
+    };
+    // Hanya transisi idle->active yang membangunkan frontend;
+    // sinyal beruntun tidak membanjiri event.
+    if transitioned {
+        notify_profiles_changed(app);
+    }
 }
 
 fn default_zoom() -> f64 {
@@ -189,6 +260,8 @@ impl std::fmt::Debug for Profile {
             .field("proxy_label", &self.proxy_label)
             .field("proxy_country", &self.proxy_country)
             .field("zoom", &self.zoom)
+            .field("role", &self.role)
+            .field("task_note", &self.task_note)
             .finish()
     }
 }
@@ -218,6 +291,11 @@ struct ProfileView {
     proxy_country: String,
     /// Zoom tersimpan profil ini (tersanitasi 0.5..=2.0).
     zoom: f64,
+    role: String,
+    task_note: String,
+    /// "active" | "idle" | "sleeping" (heuristik aktivitas,
+    /// bukan status pekerjaan Muse di dalam).
+    activity_status: String,
 }
 
 /// Id profil aktif yang tampil di area konten jendela utama.
@@ -2244,19 +2322,38 @@ fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> 
         .get(&profile.id)
         .map(|tabs| tabs.sleeping)
         .unwrap_or(false);
+    let loaded = app.get_webview(&main_tab_label(&profile.id)).is_some();
+    let last_activity_ms = app
+        .state::<ActivityTracker>()
+        .0
+        .lock()
+        .expect("kunci aktivitas profil")
+        .get(&profile.id)
+        .copied()
+        .unwrap_or(0);
     ProfileView {
         id: profile.id.clone(),
         name: profile.name.clone(),
         initials: rustiverse_core::initials(&profile.name),
         color: rustiverse_core::avatar_color(&profile.id).to_string(),
         active: active_id == Some(profile.id.as_str()),
-        loaded: app.get_webview(&main_tab_label(&profile.id)).is_some(),
+        loaded,
         sleeping,
         has_proxy: !profile.proxy_url.trim().is_empty(),
         proxy_display: proxy_display(&profile.proxy_url),
         proxy_label: profile.proxy_label.clone(),
         proxy_country: profile.proxy_country.clone(),
         zoom: sanitize_zoom(profile.zoom),
+        role: sanitize_profile_text(&profile.role, ROLE_MAX_CHARS),
+        task_note: sanitize_profile_text(&profile.task_note, TASK_NOTE_MAX_CHARS),
+        activity_status: activity_status(
+            sleeping,
+            loaded,
+            active_id == Some(profile.id.as_str()),
+            last_activity_ms,
+            now_ms(),
+        )
+        .to_string(),
     }
 }
 
@@ -2721,6 +2818,31 @@ fn ensure_tab_webview(
         tauri::webview::NewWindowResponse::Deny
     });
 
+    // Sinyal aktivitas generik: judul dokumen berubah. Isi judul
+    // sengaja dibuang, yang dicatat hanya cap waktunya.
+    let app_title = app.clone();
+    let profile_title = profile_id.to_string();
+    builder = builder.on_document_title_changed(move |_webview, _title| {
+        // Hanya tab yang URL terakhirnya di host muse.ai; judul
+        // tab eksternal/otorisasi tidak menyalakan status.
+        let on_muse = {
+            let tabs_state = app_title.state::<Tabs>();
+            let tabs = tabs_state.0.lock().expect("kunci tab");
+            tabs.get(&profile_title)
+                .and_then(|tabs| tabs.tab(tab_id))
+                .map(|tab| {
+                    tab.url
+                        .parse::<tauri::Url>()
+                        .map(|url| is_muse_host(&url))
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false)
+        };
+        if on_muse {
+            mark_profile_activity(&app_title, &profile_title);
+        }
+    });
+
     let app_nav = app.clone();
     let profile_nav = profile_id.to_string();
     builder = builder.on_navigation(move |url| {
@@ -2743,6 +2865,7 @@ fn ensure_tab_webview(
             // Muse: dibuka sebagai tab ekstra from_main, chat di
             // belakang utuh.
             if is_muse_host(url) {
+                mark_profile_activity(&app_nav, &profile_nav);
                 return true;
             }
             open_extra_tab(
@@ -2800,6 +2923,9 @@ fn ensure_tab_webview(
             return;
         }
         let url = payload.url().clone();
+        if is_muse_host(&url) {
+            mark_profile_activity(&app_load, &profile_load);
+        }
         let (close, reload_main, open_token, opener, url_changed) = {
             let tabs_state = app_load.state::<Tabs>();
             let mut tabs = tabs_state.0.lock().expect("kunci tab");
@@ -3425,6 +3551,8 @@ fn add_profile(
         proxy_label: String::new(),
         proxy_country: String::new(),
         zoom: default_zoom(),
+        role: String::new(),
+        task_note: String::new(),
     };
     profiles.push(profile.clone());
     store.save(&profiles)?;
@@ -3444,6 +3572,8 @@ fn rename_profile(
     store: State<'_, ProfileStore>,
     id: String,
     name: String,
+    role: Option<String>,
+    task_note: Option<String>,
 ) -> Result<ProfileView, String> {
     let name = rustiverse_core::normalize_profile_name(&name).map_err(profile_name_error)?;
     let renamed = {
@@ -3461,6 +3591,12 @@ fn rename_profile(
             return Err(err_code("profile_not_found"));
         };
         profile.name = name;
+        if let Some(role) = &role {
+            profile.role = sanitize_profile_text(role, ROLE_MAX_CHARS);
+        }
+        if let Some(task_note) = &task_note {
+            profile.task_note = sanitize_profile_text(task_note, TASK_NOTE_MAX_CHARS);
+        }
         let renamed = profile.clone();
         store.save(&profiles)?;
         renamed
@@ -4213,6 +4349,9 @@ fn export_profiles(
             }
             serde_json::json!({
                 "name": profile.name,
+                "role": sanitize_profile_text(&profile.role, ROLE_MAX_CHARS),
+                "task_note": sanitize_profile_text(
+                    &profile.task_note, TASK_NOTE_MAX_CHARS),
                 "label": profile.proxy_label,
                 "country": profile.proxy_country,
                 "proxy_url": proxy_url,
@@ -4366,6 +4505,7 @@ pub fn run() {
             app.manage(SkillMode(Mutex::new(false)));
             app.manage(OverlayMode(Mutex::new(false)));
             app.manage(Tabs(Mutex::new(HashMap::new())));
+            app.manage(ActivityTracker(Mutex::new(HashMap::new())));
             app.manage(Downloads(Mutex::new(HashMap::new())));
             app.manage(UiLang(Mutex::new("en".to_string())));
 
@@ -5506,5 +5646,39 @@ mod tests {
             "failed to remove profile: Access is denied. (os error 5)"
         ));
         assert!(!session_delete_retryable_message("profile not found"));
+    }
+
+    #[test]
+    fn team_profile_text_sanitized_and_old_profile_loads() {
+        assert_eq!(
+            sanitize_profile_text("  Software\n Engineer\t ", ROLE_MAX_CHARS),
+            "Software Engineer"
+        );
+        assert_eq!(
+            sanitize_profile_text(&"x".repeat(200), TASK_NOTE_MAX_CHARS)
+                .chars()
+                .count(),
+            120
+        );
+        let old: Profile =
+            serde_json::from_str(r#"{"id":"a","name":"Atlas","created_at_ms":1}"#).unwrap();
+        assert_eq!(old.role, "");
+        assert_eq!(old.task_note, "");
+    }
+
+    #[test]
+    fn activity_heuristic_statuses() {
+        let now = 1_000_000;
+        assert_eq!(activity_status(true, true, true, now, now), "sleeping");
+        assert_eq!(
+            activity_status(false, true, false, now - 1_000, now),
+            "active"
+        );
+        assert_eq!(activity_status(false, true, true, 0, now), "active");
+        assert_eq!(
+            activity_status(false, true, false, now - ACTIVITY_WINDOW_MS - 1, now),
+            "idle"
+        );
+        assert_eq!(activity_status(false, false, false, now, now), "idle");
     }
 }

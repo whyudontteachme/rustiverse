@@ -589,12 +589,18 @@ public final class WebViewPool {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (isSafeRestoreUrl(url)) entry.lastSafeUrl = url;
+                if (isMuseHost(Uri.parse(url).getHost())) {
+                    ActivityTracker.mark(entry.profileId);
+                }
             }
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url,
                                                boolean isReload) {
                 if (isSafeRestoreUrl(url)) entry.lastSafeUrl = url;
+                if (isMuseHost(Uri.parse(url).getHost())) {
+                    ActivityTracker.mark(entry.profileId);
+                }
             }
 
             @Override
@@ -608,6 +614,12 @@ public final class WebViewPool {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onReceivedTitle(WebView view, String title) {
+                // Sinyal generik saja: isi judul dibuang.
+                ActivityTracker.mark(entry.profileId);
+            }
+
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 entry.progress = newProgress;

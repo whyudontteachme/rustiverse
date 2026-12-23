@@ -82,6 +82,9 @@ final class Backup {
             try {
                 JSONObject entry = new JSONObject();
                 entry.put("name", profile.name);
+                entry.put("role", Profiles.sanitizeText(meta.role, 40));
+                entry.put("task_note",
+                        Profiles.sanitizeText(meta.taskNote, 120));
                 entry.put("label", meta.proxyLabel == null
                         ? "" : meta.proxyLabel);
                 entry.put("country", meta.proxyCountry == null
@@ -124,15 +127,20 @@ final class Backup {
     /** Satu profil dari file impor yang sudah lolos validasi. */
     static final class Entry {
         final String name;
+        final String role;
+        final String taskNote;
         final String label;
         final String country;
         final String proxyUrl; // "" = tanpa proxy, selalu tanpa kredensial
         final boolean proxyRedacted;
         final boolean proxyDropped;
 
-        Entry(String name, String label, String country, String proxyUrl,
+        Entry(String name, String role, String taskNote, String label,
+              String country, String proxyUrl,
               boolean proxyRedacted, boolean proxyDropped) {
             this.name = name;
+            this.role = role;
+            this.taskNote = taskNote;
             this.label = label;
             this.country = country;
             this.proxyUrl = proxyUrl;
@@ -207,11 +215,15 @@ final class Backup {
             String rawName = optStringOrNull(entry, "name");
             String name = rawName == null
                     ? null : RustCore.normalizeName(rawName);
+            String role = optStringOrNull(entry, "role");
+            String taskNote = optStringOrNull(entry, "task_note");
             String label = optStringOrNull(entry, "label");
             String country = optStringOrNull(entry, "country");
             String proxyUrl = optStringOrNull(entry, "proxy_url");
             // Field yang ada tapi bukan string = entri rusak.
             if (name == null
+                    || (entry.has("role") && role == null)
+                    || (entry.has("task_note") && taskNote == null)
                     || (entry.has("label") && label == null)
                     || (entry.has("country") && country == null)
                     || (entry.has("proxy_url") && proxyUrl == null)) {
@@ -220,6 +232,7 @@ final class Backup {
             }
             CleanProxy clean = cleanProxy(proxyUrl == null ? "" : proxyUrl);
             parsed.entries.add(new Entry(name,
+                    sanitizeText(role, 40), sanitizeText(taskNote, 120),
                     sanitizeText(label, 60), sanitizeText(country, 40),
                     clean.url, clean.hadCredentials, clean.dropped));
         }
@@ -379,6 +392,8 @@ final class Backup {
             Profiles.Profile created = Profiles.add(context,
                     planned.finalName);
             Profiles.Meta meta = new Profiles.Meta();
+            meta.role = planned.entry.role;
+            meta.taskNote = planned.entry.taskNote;
             meta.proxyUrl = planned.entry.proxyUrl;
             meta.proxyLabel = planned.entry.label;
             meta.proxyCountry = planned.entry.country;

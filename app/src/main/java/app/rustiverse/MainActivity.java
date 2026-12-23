@@ -599,7 +599,9 @@ public class MainActivity extends Activity {
     private boolean matchesQuery(Profiles.Profile p, String query) {
         if (p.name.toLowerCase(Locale.ROOT).contains(query)) return true;
         Profiles.Meta meta = Profiles.meta(this, p.id);
-        return meta.routeLabel(this).toLowerCase(Locale.ROOT).contains(query)
+        return meta.role.toLowerCase(Locale.ROOT).contains(query)
+                || meta.taskNote.toLowerCase(Locale.ROOT).contains(query)
+                || meta.routeLabel(this).toLowerCase(Locale.ROOT).contains(query)
                 || meta.proxyLabel.toLowerCase(Locale.ROOT).contains(query)
                 || meta.proxyCountry.toLowerCase(Locale.ROOT).contains(query);
     }
@@ -673,14 +675,25 @@ public class MainActivity extends Activity {
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(name);
-        TextView sub = text(sleeping
-                        ? Strings.t(this, "profile_sleeping_sub")
-                        : Strings.t(this, multiProfileSupported()
-                                ? "session_separate" : "session_mixed"),
-                12, theme.muted, false);
+        String activity = ActivityTracker.statusFor(p.id, false);
+        String activityLabel = Strings.t(this,
+                "active".equals(activity) ? "activity_active"
+                        : "sleeping".equals(activity)
+                            ? "activity_sleeping" : "activity_idle");
+        String subText = sleeping
+                ? Strings.t(this, "profile_sleeping_sub")
+                : (meta.role.isEmpty() ? activityLabel
+                        : meta.role + " · " + activityLabel);
+        TextView sub = text(subText, 12, theme.muted, false);
         sub.setSingleLine(true);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(sub);
+        if (!meta.taskNote.isEmpty()) {
+            TextView task = text(meta.taskNote, 12, theme.muted, false);
+            task.setSingleLine(true);
+            task.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labels.addView(task);
+        }
 
         // Tombol Buka ramping: padding bawaan Button membuat
         // tombol ini sangat lebar dan nama profil terpotong jadi 1-2
@@ -1748,13 +1761,23 @@ public class MainActivity extends Activity {
     }
 
     private void showRenameDialog(Profiles.Profile p) {
+        Profiles.Meta meta = Profiles.meta(this, p.id);
         EditText input = dialogInput(p.name, null);
         input.setSelection(input.getText().length());
+        EditText roleInput = dialogInput(meta.role,
+                Strings.t(this, "profile_role_hint"));
+        EditText taskInput = dialogInput(meta.taskNote,
+                Strings.t(this, "profile_task_hint"));
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.addView(input);
+        form.addView(roleInput);
+        form.addView(taskInput);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(Strings.t(this, "rename_profile_title"))
                 .setMessage(Strings.t(this, "rename_profile_message"))
-                .setView(input)
+                .setView(form)
                 .setPositiveButton(Strings.t(this, "save_name"), null)
                 .setNegativeButton(Strings.t(this, "cancel"), null)
                 .create();
@@ -1780,6 +1803,12 @@ public class MainActivity extends Activity {
                     return;
                 }
             }
+            Profiles.Meta updated = Profiles.meta(this, p.id);
+            updated.role = Profiles.sanitizeText(
+                    roleInput.getText().toString(), 40);
+            updated.taskNote = Profiles.sanitizeText(
+                    taskInput.getText().toString(), 120);
+            Profiles.saveMeta(this, p.id, updated);
             if (Profiles.rename(this, p.id, name)) {
                 dialog.dismiss();
                 refreshList();

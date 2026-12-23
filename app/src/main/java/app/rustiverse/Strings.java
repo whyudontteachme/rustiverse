@@ -221,6 +221,15 @@ final class Strings {
                 "Yang diganti hanya label profil di Rustiverse. "
                         + "Sesi login akun ini tidak berubah dan tidak perlu login ulang.");
         put("save_name", "Save name", "Simpan nama");
+        put("profile_role_hint", "Role (optional), e.g. Software Engineer",
+                "Peran (opsional), mis. Software Engineer");
+        put("profile_task_hint", "Task note (optional), one line",
+                "Catatan tugas (opsional), satu baris");
+        put("activity_active", "Active", "Aktif");
+        put("activity_idle", "Idle", "Idle");
+        put("activity_sleeping", "Sleeping", "Tidur");
+        put("pill_activity_active", "ACTIVE", "AKTIF");
+        put("pill_activity_idle", "IDLE", "IDLE");
         put("renamed_toast",
                 "Profile renamed to \"%1$s\". The login session stays the same.",
                 "Profil diganti nama jadi \"%1$s\". Sesi login tetap sama.");

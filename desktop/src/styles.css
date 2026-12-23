@@ -1473,3 +1473,11 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
 @media (prefers-reduced-motion: reduce) {
   .settings-panel { animation: none; }
 }
+
+/* Tim Profil: peran + catatan tugas ringkas di sidebar. */
+.prole { color: var(--accent-soft); font-size: .74rem; font-weight: 650; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptask { color: var(--sidebar-muted); font-size: .74rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot.activity-active { background: #35c759; }
+.dot.activity-idle { background: #e0a800; }
+.dot.activity-sleeping { background: transparent; border: 1px solid var(--dot-off); }
+.dialog-field-label { display: block; margin: .7rem 0 .3rem; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

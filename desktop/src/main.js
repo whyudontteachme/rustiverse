@@ -144,6 +144,8 @@ const IMPORT_MAX_NAME = 40;
 const IMPORT_MAX_LABEL = 40;
 const IMPORT_MAX_COUNTRY = 56;
 const IMPORT_MAX_PROXY = 512;
+const IMPORT_MAX_ROLE = 40;
+const IMPORT_MAX_TASK = 120;
 
 function importFieldError(value, max) {
   return typeof value !== "string"
@@ -190,9 +192,13 @@ function validateImportData(data) {
     const name = typeof entry.name === "string" ? entry.name.trim() : entry.name;
     if (importFieldError(name, IMPORT_MAX_NAME) || !name) return fail("profile_name");
     const label = entry.label ?? "";
+    const role = entry.role ?? "";
+    const taskNote = entry.task_note ?? "";
     const country = entry.country ?? "";
     const proxy = entry.proxy_url ?? "";
     if (importFieldError(label, IMPORT_MAX_LABEL)) return fail("profile_label");
+    if (importFieldError(role, IMPORT_MAX_ROLE)) return fail("profile_role");
+    if (importFieldError(taskNote, IMPORT_MAX_TASK)) return fail("profile_task_note");
     if (importFieldError(country, IMPORT_MAX_COUNTRY)) return fail("profile_country");
     if (importFieldError(proxy, IMPORT_MAX_PROXY)) return fail("profile_proxy");
     let proxyUrl = "";
@@ -216,6 +222,8 @@ function validateImportData(data) {
     }
     profiles.push({
       name,
+      role: role.trim(),
+      task_note: taskNote.trim(),
       label: label.trim(),
       country: country.trim(),
       proxy_url: proxyUrl,
@@ -392,6 +400,14 @@ const STRINGS = {
     profileStatusSleeping: "sleeping to save memory, click to reload",
     profileSleepingBadge: "sleeping",
     profileSleepingTitle: "Sleeping to save memory — click to reload this profile. Its login session stays on this computer.",
+    activityActive: "Active",
+    activityIdle: "Idle",
+    activitySleeping: "Sleeping",
+    activityTitle: "Page activity heuristic — not a claim about work inside Muse",
+    profileRoleLabel: "Role (optional)",
+    profileRolePlaceholder: "e.g. Software Engineer",
+    profileTaskLabel: "Task note (optional)",
+    profileTaskPlaceholder: "e.g. Reviewing the release checklist",
     profileAria: "Profile {name}, {status}",
     webviewAlive: "Profile webview is alive",
     webviewNotOpened: "Not opened yet",
@@ -727,6 +743,14 @@ custom skill with license and source attribution.`,
     profileStatusSleeping: "tidur untuk hemat RAM, klik untuk memuat ulang",
     profileSleepingBadge: "tidur",
     profileSleepingTitle: "Tidur untuk hemat RAM — klik untuk memuat ulang profil ini. Sesi loginnya tetap di komputer ini.",
+    activityActive: "Aktif",
+    activityIdle: "Idle",
+    activitySleeping: "Tidur",
+    activityTitle: "Heuristik aktivitas halaman — bukan klaim soal pekerjaan di dalam Muse",
+    profileRoleLabel: "Peran (opsional)",
+    profileRolePlaceholder: "mis. Software Engineer",
+    profileTaskLabel: "Catatan tugas (opsional)",
+    profileTaskPlaceholder: "mis. Meninjau checklist rilis",
     profileAria: "Profil {name}, {status}",
     webviewAlive: "Webview profil hidup",
     webviewNotOpened: "Belum dibuka",
@@ -1551,7 +1575,7 @@ function visibleProfiles() {
   const query = profileQuery.trim().toLowerCase();
   if (!query) return profiles;
   return profiles.filter((profile) =>
-    [profile.name, profile.proxy_label || "", profile.proxy_country || ""]
+    [profile.name, profile.role || "", profile.task_note || "", profile.proxy_label || "", profile.proxy_country || ""]
       .join(" ")
       .toLowerCase()
       .includes(query)
@@ -1593,9 +1617,10 @@ function row(profile) {
           ? "profileStatusReady"
           : "profileStatusSeparate"
   );
-  main.title = profile.sleeping
+  const teamTitle = [profile.role, profile.task_note].filter(Boolean).join(" · ");
+  main.title = (profile.sleeping
     ? `${profile.name} — ${t("profileSleepingTitle")}`
-    : `${profile.name} — ${status}`;
+    : `${profile.name} — ${status}`) + (teamTitle ? `\n${teamTitle}` : "");
   main.setAttribute(
     "aria-label",
     t("profileAria", { name: profile.name, status })
@@ -1615,6 +1640,18 @@ function row(profile) {
   name.textContent = profile.name;
   nameRow.append(name);
   body.append(nameRow);
+  if (profile.role) {
+    const role = document.createElement("span");
+    role.className = "prole";
+    role.textContent = profile.role;
+    body.append(role);
+  }
+  if (profile.task_note) {
+    const task = document.createElement("span");
+    task.className = "ptask";
+    task.textContent = profile.task_note;
+    body.append(task);
+  }
 
   // Meta jalur: label rute selalu tampil (Langsung / label proxy),
   // satu baris ringkas supaya sidebar tetap rapi untuk banyak akun.
@@ -1636,12 +1673,13 @@ function row(profile) {
   meta.append(routeLine);
   body.append(meta);
 
+  const activity = profile.sleeping ? "sleeping"
+    : (profile.activity_status || (profile.loaded ? "idle" : "idle"));
   const dot = document.createElement("span");
-  dot.className = "dot" + (profile.loaded ? " on" : "")
-    + (profile.sleeping ? " sleeping" : "");
-  dot.title = t(profile.sleeping
-    ? "webviewSleeping"
-    : profile.loaded ? "webviewAlive" : "webviewNotOpened");
+  dot.className = "dot activity-" + activity;
+  dot.title = `${t(activity === "active" ? "activityActive"
+    : activity === "sleeping" ? "activitySleeping" : "activityIdle")} — ${t("activityTitle")}`;
+  dot.setAttribute("aria-label", dot.title);
   nameRow.append(dot);
   main.append(avatar, body);
   main.addEventListener("click", async () => {
@@ -2031,6 +2069,8 @@ async function openRenameDialog(profile, opener) {
     t("renameDialogTitle", { name: profile.name });
   const input = document.getElementById("rename-input");
   input.value = profile.name;
+  document.getElementById("rename-role").value = profile.role || "";
+  document.getElementById("rename-task").value = profile.task_note || "";
   renameErrorRender = null;
   renderRenameError();
   await setOverlay(true);
@@ -2087,13 +2127,16 @@ document.getElementById("rename-form").addEventListener("submit", async (event) 
     fail(() => t("nameDuplicate", { name: duplicate.name }));
     return;
   }
-  if (name === profile.name) {
+  const role = normalizeNameInput(document.getElementById("rename-role").value);
+  const taskNote = normalizeNameInput(document.getElementById("rename-task").value);
+  if (name === profile.name && role === (profile.role || "")
+      && taskNote === (profile.task_note || "")) {
     closeRenameDialog();
     return;
   }
   showError(null);
   try {
-    await invoke("rename_profile", { id: profile.id, name });
+    await invoke("rename_profile", { id: profile.id, name, role, taskNote });
   } catch (e) {
     fail(() => backendErrorText(e));
     return;
@@ -2605,6 +2648,12 @@ importFileEl.addEventListener("change", async () => {
   for (const entry of plan.planned) {
     try {
       const created = await invoke("add_profile", { name: entry.name });
+      if (entry.role || entry.task_note) {
+        await invoke("rename_profile", {
+          id: created.id, name: entry.name,
+          role: entry.role || "", taskNote: entry.task_note || "",
+        });
+      }
       if (entry.proxy_url || entry.label || entry.country) {
         await invoke("update_profile_route", {
           id: created.id,
@@ -2846,6 +2895,21 @@ listen("skill-mode-changed", (event) => {
 
 // Deep link dari website / aktivasi profil dari Rust memperbarui sidebar.
 listen("profiles-changed", refresh);
+// Status heuristik menua sendiri (active -> idle setelah jendela
+// aktivitas lewat): cek ringan berkala, render ulang hanya bila
+// tanda tangan status/peran/catatan berubah supaya hover/fokus
+// sidebar tidak diganggu.
+setInterval(async () => {
+  try {
+    const next = await invoke("list_profiles");
+    const signature = (list) => list.map((p) =>
+      [p.id, p.activity_status, p.role, p.task_note, p.sleeping].join(":")).join("|");
+    if (signature(next) !== signature(profiles)) {
+      profiles = next;
+      renderProfiles();
+    }
+  } catch { /* cek berkala gagal diam; refresh biasa tetap jalan */ }
+}, 15000);
 
 // Profil gagal dibuat ulang di latar (proxy berubah) / tab gagal:
 // tampilkan error yang sama dengan tombol Edit rute, UI tetap hidup.

@@ -50,6 +50,10 @@ public final class Profiles {
      * proxyUrl "" = tanpa proxy ("No VPN").
      */
     public static final class Meta {
+        /** Label peran Tim Profil (bebas, maks 40). */
+        public String role = "";
+        /** Catatan tugas manual satu baris (maks 120). */
+        public String taskNote = "";
         public String proxyUrl = "";
         public String proxyLabel = "";
         public String proxyCountry = "";
@@ -150,6 +154,8 @@ public final class Profiles {
             JSONObject o = all.optJSONObject(id);
             if (o == null) return meta;
             // Kunci lama yang tidak dikenal diabaikan aman saat dibaca.
+            meta.role = sanitizeText(o.optString("role", ""), 40);
+            meta.taskNote = sanitizeText(o.optString("taskNote", ""), 120);
             meta.proxyUrl = o.optString("proxyUrl", "");
             meta.proxyLabel = o.optString("proxyLabel", "");
             meta.proxyCountry = o.optString("proxyCountry", "");
@@ -165,6 +171,8 @@ public final class Profiles {
             JSONObject all = new JSONObject(
                     prefs(context).getString(KEY_META, "{}"));
             JSONObject o = new JSONObject();
+            o.put("role", sanitizeText(meta.role, 40));
+            o.put("taskNote", sanitizeText(meta.taskNote, 120));
             o.put("proxyUrl", meta.proxyUrl == null ? "" : meta.proxyUrl);
             o.put("proxyLabel", meta.proxyLabel == null ? "" : meta.proxyLabel);
             o.put("proxyCountry",
@@ -173,6 +181,17 @@ public final class Profiles {
             prefs(context).edit().putString(KEY_META, all.toString()).apply();
         } catch (JSONException ignored) {
         }
+    }
+
+    /** Rapikan teks bebas peran/catatan: tanpa kontrol, dibatasi. */
+    public static String sanitizeText(String raw, int maxLength) {
+        if (raw == null) return "";
+        String cleaned = raw.replaceAll("\\p{Cntrl}", " ")
+                .trim().replaceAll("\\s+", " ");
+        if (cleaned.length() > maxLength) {
+            cleaned = cleaned.substring(0, maxLength).trim();
+        }
+        return cleaned;
     }
 
     /** true bila ada profil mana pun yang memakai proxy. */

@@ -383,6 +383,12 @@
     <label class="sr-only" for="rename-input" data-i18n="newProfileName">New profile name</label>
     <input id="rename-input" class="dialog-input" type="text" maxlength="40"
            autocomplete="off" aria-label="New profile name" data-i18n-aria="newProfileName">
+    <label class="mono dialog-field-label" for="rename-role" data-i18n="profileRoleLabel">Role (optional)</label>
+    <input id="rename-role" class="dialog-input" type="text" maxlength="40"
+           autocomplete="off" data-i18n-placeholder="profileRolePlaceholder" placeholder="e.g. Software Engineer">
+    <label class="mono dialog-field-label" for="rename-task" data-i18n="profileTaskLabel">Task note (optional)</label>
+    <input id="rename-task" class="dialog-input" type="text" maxlength="120"
+           autocomplete="off" data-i18n-placeholder="profileTaskPlaceholder" placeholder="e.g. Reviewing the release checklist">
     <p id="rename-error" class="error rename-error" role="alert" hidden></p>
     <div class="dialog-actions">
       <button id="rename-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>

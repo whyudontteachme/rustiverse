@@ -28,14 +28,22 @@ import java.util.List;
  *   kentang sampai 5 di RAM besar), di atas pool utama yang juga
  *   adaptif. Kelebihan ditidurkan LRU: WebView dihancurkan, URL
  *   terakhir disimpan di memori, tab dimuat lagi saat diaktifkan.
- *   Tab aktif profil yang tampil tidak pernah ditidurkan; tab yang
- *   sedang alur otorisasi (armed) ditidurkan paling akhir.
+ *   Tab aktif profil yang tampil, tab otorisasi belum selesai
+ *   ({@link #authProtected}), dan tab dengan unduhan berjalan tidak
+ *   pernah ditidurkan LRU/tekanan memori — perlindungan yang sama
+ *   dengan tidur berbasis waktu {@link MemorySaver}, jadi kedua
+ *   jalur tidak dobel konflik.
  * - Tab profil lain di-pause saat profilnya tidak tampil, supaya
  *   tidak ada lalu lintas latar yang jalan lewat rute proxy profil
  *   yang sedang aktif (proxy Android process-wide). Alur OAuth yang
  *   sedang jalan tidak dihancurkan hanya karena pindah profil.
  * - Tekanan memori sistem (releaseIdle pool) menidurkan semua tab
- *   ekstra kecuali tab aktif profil yang tampil.
+ *   ekstra kecuali tab aktif profil yang tampil dan tab terlindungi
+ *   otorisasi/unduhan.
+ * - Hemat RAM berbasis waktu ({@link MemorySaver}) menidurkan tab
+ *   ekstra lama tidak dilihat dan profil lama tidak aktif; cap
+ *   waktu terakhir dilihat/aktif dicatat di sini (lastSeenMs per
+ *   tab, lastActiveMs per set profil).
  *
  * Menidurkan tab menghilangkan riwayat Back, posisi scroll, dan isi
  * form tab itu; yang dipertahankan hanya URL + status otorisasinya.
@@ -86,6 +94,8 @@ public final class ProfileTabs {
         boolean pageFinished;
         int progress;
         long lastActiveSeq;
+        /** Terakhir tab ini dilihat (epoch ms); 0 = belum diketahui. */
+        long lastSeenMs;
 
         Tab(long id, String profileId, String webViewProfileName,
             boolean forwardCallback, long callbackTabId, boolean museTab) {
@@ -113,6 +123,8 @@ public final class ProfileTabs {
          * tidak dimuat diam-diam lewat rute proxy profil lain).
          */
         String pendingMainUrl;
+        /** Terakhir profil ini aktif/dilihat (epoch ms). */
+        long lastActiveMs;
 
         TabSet(String profileId) {
             this.profileId = profileId;
@@ -169,9 +181,67 @@ public final class ProfileTabs {
 
     static void setActive(String profileId, long tabId) {
         TabSet set = setFor(profileId);
+        long now = System.currentTimeMillis();
+        Tab previous = set.find(set.activeTabId);
+        if (previous != null && previous.id != tabId) {
+            // Tab yang ditinggalkan mulai menua dari sekarang.
+            previous.lastSeenMs = now;
+        }
         set.activeTabId = tabId;
+        set.lastActiveMs = now;
         Tab tab = set.find(tabId);
-        if (tab != null) tab.lastActiveSeq = ++seq;
+        if (tab != null) {
+            tab.lastActiveSeq = ++seq;
+            tab.lastSeenMs = now;
+        }
+    }
+
+    /** Segarkan cap waktu tab aktif profil ini (sedang dilihat). */
+    static void touchActiveTab(String profileId, long nowMs) {
+        TabSet set = SETS.get(profileId);
+        if (set == null) return;
+        set.lastActiveMs = nowMs;
+        Tab tab = set.find(set.activeTabId);
+        if (tab != null) tab.lastSeenMs = nowMs;
+    }
+
+    /** Profil ini berhenti aktif sekarang (pindah profil/keluar). */
+    static void touchProfile(String profileId, long nowMs) {
+        touchActiveTab(profileId, nowMs);
+    }
+
+    static long lastActiveMs(String profileId) {
+        TabSet set = SETS.get(profileId);
+        return set == null ? 0L : set.lastActiveMs;
+    }
+
+    /** Id profil yang punya set tab (untuk sapuan hemat RAM). */
+    static List<String> profileIds() {
+        return new ArrayList<>(SETS.keySet());
+    }
+
+    /**
+     * Tab otorisasi yang belum selesai tidak boleh ditidurkan /
+     * ditutup korban batas: tab window.open (bukan forwardCallback,
+     * bukan tab muse +; halaman pembuka mem-polling popup-nya) atau
+     * rantai login/link eksternal yang sudah armed dan callback-nya
+     * harus balik ke tab pembuka apa adanya. armed saja bukan
+     * otorisasi — tab muse + yang navigasi ke host lain tetap bisa
+     * tidur. Cermin tab_auth_protected desktop.
+     */
+    static boolean authProtected(Tab tab) {
+        boolean windowOpen = !tab.forwardCallback && !tab.museTab;
+        return windowOpen || (tab.armed && tab.forwardCallback);
+    }
+
+    /** Ada tab otorisasi belum selesai yang hidup di profil ini. */
+    static boolean hasAuthProtected(String profileId) {
+        TabSet set = SETS.get(profileId);
+        if (set == null) return false;
+        for (Tab tab : set.extra) {
+            if (tab.live && authProtected(tab)) return true;
+        }
+        return false;
     }
 
     /** Buat tab ekstra baru (belum ada WebView; pemanggil yang membuat). */
@@ -181,7 +251,10 @@ public final class ProfileTabs {
         Tab tab = new Tab(nextTabId++, profileId, webViewProfileName,
                 forwardCallback, callbackTabId, museTab);
         tab.lastActiveSeq = ++seq;
-        setFor(profileId).extra.add(tab);
+        tab.lastSeenMs = System.currentTimeMillis();
+        TabSet set = setFor(profileId);
+        set.lastActiveMs = tab.lastSeenMs;
+        set.extra.add(tab);
         return tab;
     }
 
@@ -247,10 +320,15 @@ public final class ProfileTabs {
     static void sleepIdle(String keepProfileId, long keepTabId) {
         for (TabSet set : SETS.values()) {
             for (Tab tab : set.extra) {
-                if (tab.live && !(tab.profileId.equals(keepProfileId)
-                        && tab.id == keepTabId)) {
-                    sleepTab(tab);
-                }
+                if (!tab.live) continue;
+                if (tab.profileId.equals(keepProfileId)
+                        && tab.id == keepTabId) continue;
+                // Otorisasi belum selesai / unduhan berjalan tidak
+                // ditidurkan walau sistem menekan memori.
+                if (authProtected(tab)) continue;
+                if (tab.webView != null
+                        && Downloads.hasActiveFor(tab.webView)) continue;
+                sleepTab(tab);
             }
         }
     }
@@ -301,38 +379,37 @@ public final class ProfileTabs {
     // --- Keputusan murni (bisa disimulasikan tanpa perangkat) ---
 
     /**
-     * Korban batas tab per profil: tab ekstra non-aktif tertua yang
-     * tidak sedang otorisasi; bila semua otorisasi, yang tertua di
-     * antaranya. Tab aktif dan tab pembuka (protectedTabId) tidak
-     * pernah jadi korban. null bila tidak ada yang boleh ditutup.
+     * Korban batas tab per profil: tab ekstra non-aktif tertua.
+     * Tab aktif, tab pembuka (protectedTabId), dan tab otorisasi
+     * belum selesai tidak pernah jadi korban; bila semua ekstra
+     * terlindungi, null dan pemanggil membiarkan cap terlampaui
+     * sementara (tab otorisasi tertutup sendiri setelah callback)
+     * daripada memutus OAuth. Tab muse + yang armed boleh jadi
+     * korban: armed saja bukan otorisasi.
      */
     static Tab chooseCapVictim(List<Tab> extra, long activeTabId,
                                long protectedTabId) {
-        Tab oldestArmed = null;
-        Tab oldestPlain = null;
+        Tab oldest = null;
         for (Tab tab : extra) {
             if (tab.id == activeTabId || tab.id == protectedTabId) continue;
-            if (tab.armed) {
-                if (oldestArmed == null
-                        || tab.lastActiveSeq < oldestArmed.lastActiveSeq) {
-                    oldestArmed = tab;
-                }
-            } else if (oldestPlain == null
-                    || tab.lastActiveSeq < oldestPlain.lastActiveSeq) {
-                oldestPlain = tab;
+            if (authProtected(tab)) continue;
+            if (oldest == null
+                    || tab.lastActiveSeq < oldest.lastActiveSeq) {
+                oldest = tab;
             }
         }
-        return oldestPlain != null ? oldestPlain : oldestArmed;
+        return oldest;
     }
 
     /**
      * Korban tidur LRU sampai jumlah hidup <= liveCap. Urutan
-     * pengorbanan: tab profil lain yang tidak otorisasi, lalu tab
-     * non-aktif profil tampil yang tidak otorisasi, lalu tab
-     * otorisasi profil lain, terakhir tab otorisasi non-aktif profil
+     * pengorbanan: tab profil lain dulu, lalu tab non-aktif profil
      * tampil; di dalam kelompok yang sama yang paling lama tidak
-     * aktif duluan. Tab aktif profil tampil dan tab pembuka tidak
-     * pernah ditidurkan.
+     * aktif duluan. Tab aktif profil tampil, tab pembuka, tab
+     * otorisasi belum selesai, dan tab dengan unduhan berjalan
+     * tidak pernah ditidurkan — bila semua kelebihan terlindungi,
+     * batas hidup terlampaui sementara daripada memutus OAuth /
+     * unduhan (perlindungan sama dengan {@link MemorySaver}).
      */
     static List<Tab> chooseSleepVictims(List<Tab> live, int liveCap,
                                         String currentProfileId,
@@ -342,6 +419,9 @@ public final class ProfileTabs {
         for (Tab tab : live) {
             if (!tab.live) continue;
             if (tab.id == protectedTabId) continue;
+            if (authProtected(tab)) continue;
+            if (tab.webView != null
+                    && Downloads.hasActiveFor(tab.webView)) continue;
             if (tab.profileId.equals(currentProfileId)
                     && tab.id == currentActiveTabId) continue;
             candidates.add(tab);
@@ -366,11 +446,7 @@ public final class ProfileTabs {
     }
 
     private static int sleepGroup(Tab tab, String currentProfileId) {
-        boolean current = tab.profileId.equals(currentProfileId);
-        if (!current && !tab.armed) return 0;
-        if (current && !tab.armed) return 1;
-        if (!current) return 2;
-        return 3;
+        return tab.profileId.equals(currentProfileId) ? 1 : 0;
     }
 
     /**

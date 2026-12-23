@@ -83,6 +83,12 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     private HorizontalScrollView tabScroll;
     private LinearLayout tabRow;
     private ValueCallback<Uri[]> filePathCallback;
+    // Sapuan hemat RAM mengubah tab/profil tidur: gambar ulang bar
+    // tab + switcher (bila terbuka) supaya indikatornya jujur.
+    private final Runnable memoryListener = () -> {
+        renderTabBar();
+        if (switcherVisible()) renderSwitcherList();
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -263,13 +269,16 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         ProfileTabs.enforceLiveCap(WebViewPool.extraTabLiveLimit(this),
                 profileId, ProfileTabs.activeTabId(profileId),
                 ProfileTabs.MAIN_TAB_ID);
+        // Profil ini baru bangun/aktif; profil/tab lain yang sudah
+        // melewati ambang hemat RAM ditidurkan sekarang juga.
+        MemorySaver.sweepNow(this);
         renderTabBar();
         updateProgressForActiveTab();
         ProfileTabs.TabSet set = ProfileTabs.peekSet(profileId);
         if (set != null && set.pendingMainUrl != null) {
             String pending = set.pendingMainUrl;
             set.pendingMainUrl = null;
-            entry.webView.loadUrl(pending);
+            WebViewPool.loadMainUrl(entry, pending);
         }
         String tabUrl = getIntent().getStringExtra(EXTRA_OPEN_POPUP_URL);
         if (tabUrl != null) {
@@ -389,7 +398,11 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         if (entry == null || !entry.profileId.equals(currentProfileId)) return;
         ProfileTabs.Tab active = ProfileTabs.activeTab(currentProfileId);
         if (active == null) {
-            entry.webView.reload();
+            if (entry.mainLoadDeferred) {
+                WebViewPool.ensureMainLoaded(entry);
+            } else {
+                entry.webView.reload();
+            }
         } else if (active.webView != null) {
             active.webView.reload();
         } else {
@@ -624,8 +637,12 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         if (active) {
             row.setBackground(theme.filled(theme.activeBg, 14, this));
         }
+        boolean sleeping = !active && WebViewPool.isSleeping(p.id);
         row.setContentDescription(Strings.f(this, active
-                ? "switcher_active_cd" : "switcher_switch_cd", p.name));
+                ? "switcher_active_cd" : sleeping
+                        ? "switcher_sleeping_cd" : "switcher_switch_cd",
+                p.name));
+        if (sleeping) row.setAlpha(0.65f);
         row.setOnClickListener(v -> switchToProfile(p));
 
         FrameLayout avatar = new FrameLayout(this);
@@ -672,6 +689,9 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         if (active) {
             pills.addView(pill(Strings.t(this, "pill_active"),
                     theme.accent, theme.accentInk));
+        } else if (sleeping) {
+            pills.addView(pill(Strings.t(this, "pill_sleeping"),
+                    theme.activeBg, theme.accentSoft));
         } else if (WebViewPool.isAlive(p.id)) {
             pills.addView(pill(Strings.t(this, "pill_open"),
                     theme.activeBg, theme.accentSoft));
@@ -711,6 +731,12 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         for (ProfileTabs.Tab tab : ProfileTabs.extraTabs(currentProfileId)) {
             if (tab.webView != null) tab.webView.onPause();
         }
+        // Profil lama mulai menua untuk tidur hemat RAM dari
+        // sekarang; tab otorisasinya tetap terlindungi walau
+        // pengguna pindah di tengah OAuth.
+        long now = System.currentTimeMillis();
+        WebViewPool.touchProfile(currentProfileId, now);
+        ProfileTabs.touchProfile(currentProfileId, now);
         currentProfileId = p.id;
         currentProfileName = p.name;
         Profiles.markUsed(this, p.id);
@@ -834,6 +860,16 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         text.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.setMaxWidth(dp(140));
         chip.addView(text);
+        if (sleeping) {
+            // Label tidur teks (bukan warna saja), ikut tema chip.
+            TextView badge = new TextView(this);
+            badge.setText(Strings.t(this, "tab_sleeping_badge"));
+            badge.setTextColor(active ? theme.accentInk : theme.muted);
+            badge.setTextSize(10);
+            badge.setTypeface(theme.labelTypeface());
+            badge.setPadding(dp(6), 0, 0, 0);
+            chip.addView(badge);
+        }
 
         if (onClose != null) {
             TextView close = new TextView(this);
@@ -874,6 +910,11 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     private void activateTab(long tabId, long protectedTabId) {
         if (!profileReady()) return; // rute proxy masih diterapkan
         ProfileTabs.setActive(currentProfileId, tabId);
+        if (tabId == ProfileTabs.MAIN_TAB_ID) {
+            // Tab utama yang muatnya ditunda saat profil bangun
+            // dengan tab ekstra aktif: muat sekarang.
+            WebViewPool.ensureMainLoaded(entry);
+        }
         ProfileTabs.Tab tab = ProfileTabs.activeTab(currentProfileId);
         if (tab != null && tab.sleeping()) wakeTab(tab);
         applyTabVisibility();
@@ -883,7 +924,8 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         // tidak mati sesaat setelah membuka tab baru.
         ProfileTabs.enforceLiveCap(WebViewPool.extraTabLiveLimit(this),
                 currentProfileId, tabId, protectedTabId);
-        renderTabBar(); // chip yang baru ditidurkan jadi redup
+        MemorySaver.sweepNow(this);
+        renderTabBar(); // chip yang baru ditidurkan jadi redup + berlabel
     }
 
     /**
@@ -927,8 +969,10 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     /**
      * Pastikan ada ruang tab baru di profil ini: di atas batas
      * {@link ProfileTabs#MAX_TABS_PER_PROFILE}, tab ekstra non-aktif
-     * tertua ditutup (toast bawaan Android memberi tahu). Tab aktif
-     * dan tab pembuka tidak pernah jadi korban.
+     * tertua ditutup (toast bawaan Android memberi tahu). Tab aktif,
+     * tab pembuka, dan tab otorisasi belum selesai tidak pernah jadi
+     * korban; bila semua terlindungi cap terlampaui sementara
+     * daripada memutus OAuth.
      */
     private void ensureTabCapacity(String profileId, long protectedTabId) {
         ProfileTabs.TabSet set = ProfileTabs.setFor(profileId);
@@ -1333,7 +1377,8 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             // Tab pembuka sudah ditutup: jatuh ke tab utama.
         }
         if (profileCurrent) {
-            entry.webView.loadUrl(url != null ? url : ProfileTabs.HOME_URL);
+            WebViewPool.loadMainUrl(entry,
+                    url != null ? url : ProfileTabs.HOME_URL);
             activateTab(ProfileTabs.MAIN_TAB_ID);
         } else {
             ProfileTabs.setFor(profileId).pendingMainUrl =
@@ -1452,6 +1497,14 @@ public class WebActivity extends Activity implements WebViewPool.Host {
 
     @Override
     protected void onPause() {
+        MemorySaver.clearListener(memoryListener);
+        // Profil + tab aktif mulai menua dari sekarang; tab aktif
+        // profil aktif tetap tidak pernah ditidurkan sapuan.
+        if (currentProfileId != null) {
+            long now = System.currentTimeMillis();
+            WebViewPool.touchProfile(currentProfileId, now);
+            ProfileTabs.touchProfile(currentProfileId, now);
+        }
         // Jeda semua halaman bertumpuk saat aplikasi ke latar / pemilih
         // file terbuka; WebView tetap hidup di pool. Ini bukan switch
         // akun, jadi pause di sini memang disengaja.
@@ -1490,6 +1543,9 @@ public class WebActivity extends Activity implements WebViewPool.Host {
                 if (tab.webView != null) tab.webView.onResume();
             }
         }
+        MemorySaver.setListener(memoryListener);
+        MemorySaver.sweepNow(this);
+        renderTabBar();
     }
 
     @Override

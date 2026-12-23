@@ -272,8 +272,11 @@ final class Strings {
         put("tab_main_cd", "Main muse.ai tab", "Tab utama muse.ai");
         put("tab_cd", "Tab %1$s", "Tab %1$s");
         put("tab_sleeping_cd",
-                "Tab %1$s, sleeping — tap to reload it",
-                "Tab %1$s, tidur — ketuk untuk memuatnya lagi");
+                "Tab %1$s, sleeping to save memory — tap to reload it. "
+                        + "Draft and scroll are not kept.",
+                "Tab %1$s, tidur untuk hemat RAM — ketuk untuk memuatnya lagi. "
+                        + "Draft dan scroll tidak dipertahankan.");
+        put("tab_sleeping_badge", "sleeping", "tidur");
         put("tab_close_cd", "Close tab %1$s", "Tutup tab %1$s");
         put("tab_new_cd", "New muse.ai tab", "Tab muse.ai baru");
         put("tab_limit_full",
@@ -292,6 +295,18 @@ final class Strings {
         put("switcher_search_hint", "Search accounts\u2026", "Cari akun\u2026");
         put("pill_active", "ACTIVE", "AKTIF");
         put("pill_open", "OPEN", "TERBUKA");
+        put("pill_sleeping", "SLEEPING", "TIDUR");
+        put("switcher_sleeping_cd",
+                "Profile %1$s, sleeping to save memory — tap to reload it. "
+                        + "Its login session stays on this device.",
+                "Profil %1$s, tidur untuk hemat RAM — ketuk untuk memuatnya lagi. "
+                        + "Sesi loginnya tetap di perangkat ini.");
+        put("profile_sleeping_sub",
+                "Sleeping to save memory • tap to reload",
+                "Tidur untuk hemat RAM • ketuk untuk memuat lagi");
+        put("profile_sleeping_cd",
+                "Profile %1$s, sleeping to save memory, tap to reload it",
+                "Profil %1$s, tidur untuk hemat RAM, ketuk untuk memuatnya lagi");
         put("switcher_add_account", "+ Add account", "+ Tambah akun");
         put("switcher_supporter_row",
                 "%1$d of %2$d free accounts used — supporter raises the limit",
@@ -672,6 +687,33 @@ final class Strings {
         put("theme_midnight_violet_short", "Violet", "Ungu");
         put("theme_mono_ink_short", "Ink", "Tinta");
         put("theme_cd", "Theme %1$s", "Tema %1$s");
+        // --- Hemat RAM (mode + ambang tidur tab/profil) ---
+        put("memory_label", "MEMORY SAVER", "HEMAT RAM");
+        put("memory_saving", "Saver", "Hemat");
+        put("memory_balanced", "Balanced", "Seimbang");
+        put("memory_off", "Never sleep", "Tanpa tidur");
+        put("memory_mode_cd", "Memory saver mode: %1$s",
+                "Mode hemat RAM: %1$s");
+        put("memory_tab_after", "Tabs after", "Tab setelah");
+        put("memory_profile_after", "Profiles after", "Profil setelah");
+        put("memory_minutes", "%1$d min", "%1$d mnt");
+        put("memory_tab_minutes_cd", "Tabs sleep after %1$d minutes",
+                "Tab tidur setelah %1$d menit");
+        put("memory_profile_minutes_cd",
+                "Profiles sleep after %1$d minutes",
+                "Profil tidur setelah %1$d menit");
+        put("memory_note",
+                "Sleeping tabs reload when opened — drafts and scroll "
+                        + "aren't kept. The main muse.ai tab of the active "
+                        + "profile, sign-in tabs, and downloads never sleep. "
+                        + "On low-memory devices extra tabs may still sleep "
+                        + "to keep the app alive.",
+                "Tab tidur dimuat ulang saat dibuka — draft dan scroll "
+                        + "tidak dipertahankan. Tab utama muse.ai profil "
+                        + "aktif, tab login, dan unduhan tidak pernah "
+                        + "ditidurkan. Di perangkat RAM kecil tab ekstra "
+                        + "tetap bisa tidur supaya aplikasi tidak dibunuh "
+                        + "sistem.");
 
         // --- Pencarian profil + rute proxy per profil ---
         put("search_profile_hint", "Search profile or tag\u2026",

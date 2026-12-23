@@ -43,7 +43,14 @@ import java.util.Map;
  * URL muse.ai terakhir yang aman dipulihkan saat dibuka lagi (tidak
  * pernah URL callback OAuth/connector). Tekanan memori sistem tetap
  * jadi katup lewat {@link #releaseIdle}. Preload dibatasi
- * {@link #MAX_PRELOAD} profil terakhir dipakai.
+ * {@link #MAX_PRELOAD} profil terakhir dipakai dan tidak pernah
+ * membangunkan profil yang sedang tidur hemat RAM
+ * ({@link MemorySaver}: profil lama tidak aktif ditidurkan, ditandai
+ * {@link #isSleeping}, bangun memuat ulang tab aktifnya saja).
+ * Evict batas pool / tekanan memori tidak pernah mengambil profil
+ * yang tabnya sedang otorisasi belum selesai atau unduhannya
+ * berjalan; pool boleh melampaui batas sementara daripada memutus
+ * callback MCP/OAuth.
  *
  * Context: WebView dibuat dengan MutableContextWrapper berbasis application
  * context. Saat tampil, base context diganti activity yang menampilkannya
@@ -90,6 +97,15 @@ public final class WebViewPool {
         boolean active;
         /** URL muse.ai terakhir yang aman dipulihkan setelah evict. */
         String lastSafeUrl;
+        /** Terakhir profil ini aktif/dilihat (epoch ms). */
+        long lastActiveMs;
+        /**
+         * Tab utama belum dimuat: profil bangun dari tidur dengan
+         * tab ekstra sebagai tab aktif, jadi hanya tab aktif itu
+         * yang dimuat ulang; muse.ai tab utama baru dimuat saat
+         * tab utama dipilih / callback diteruskan ke sana.
+         */
+        boolean mainLoadDeferred;
 
         Entry(String profileId, String webViewProfileName, WebView webView,
               MutableContextWrapper contextWrapper) {
@@ -111,6 +127,16 @@ public final class WebViewPool {
     /** URL aman terakhir per profil yang WebView-nya sudah dievict. */
     private static final java.util.HashMap<String, String> LAST_SAFE_URL =
             new java.util.HashMap<>();
+
+    /**
+     * Profil yang ditidurkan hemat RAM / tekanan memori: WebView
+     * utamanya sudah dilepas, sesi login tetap, indikator tidur
+     * tampil di daftar profil + switcher, preload tidak
+     * membangunkannya. Dibersihkan saat pengguna membuka profil itu
+     * ({@link #obtain}) atau profilnya dihapus.
+     */
+    private static final java.util.HashSet<String> SLEEPING_PROFILES =
+            new java.util.HashSet<>();
 
     /**
      * Rumus pool adaptif (logika murni, bisa diuji tanpa perangkat):
@@ -232,12 +258,20 @@ public final class WebViewPool {
      */
     public static Entry obtain(Context activity, String profileId,
                                String webViewProfileName, Host host) {
+        // Dibuka pengguna: bangun dari tidur hemat RAM (tab aktifnya
+        // dimuat ulang pemanggil; tab ekstra lain tetap tidur).
+        SLEEPING_PROFILES.remove(profileId);
         Entry entry = POOL.get(profileId);
         if (entry == null) {
-            entry = create(activity.getApplicationContext(), profileId, webViewProfileName);
+            // Tab aktif profil ini tab ekstra: tunda muat tab utama
+            // supaya bangun dari tidur hanya memuat ulang tab aktif.
+            boolean deferMain = ProfileTabs.activeTab(profileId) != null;
+            entry = create(activity.getApplicationContext(), profileId,
+                    webViewProfileName, deferMain);
             POOL.put(profileId, entry);
             trimToLimit(profileId, currentLimit(activity));
         }
+        entry.lastActiveMs = System.currentTimeMillis();
         entry.contextWrapper.setBaseContext(activity);
         entry.hostRef = new WeakReference<>(host);
         setActive(entry);
@@ -251,11 +285,16 @@ public final class WebViewPool {
      * bila profil sudah hidup di pool.
      */
     public static void preload(Context context, String profileId, String webViewProfileName) {
+        // Profil tidur hemat RAM tidak dibangunkan diam-diam oleh
+        // preload; hanya ketukan pengguna yang membangunkannya.
+        if (SLEEPING_PROFILES.contains(profileId)) return;
         if (POOL.containsKey(profileId)) {
             POOL.get(profileId); // sentuh urutan LRU
             return;
         }
-        Entry entry = create(context.getApplicationContext(), profileId, webViewProfileName);
+        Entry entry = create(context.getApplicationContext(), profileId,
+                webViewProfileName, false);
+        entry.lastActiveMs = System.currentTimeMillis();
         POOL.put(profileId, entry);
         trimToLimit(profileId, currentLimit(context));
     }
@@ -264,10 +303,43 @@ public final class WebViewPool {
         return POOL.containsKey(profileId);
     }
 
+    /** Profil ini sedang tidur hemat RAM (indikator UI). */
+    static boolean isSleeping(String profileId) {
+        return SLEEPING_PROFILES.contains(profileId)
+                && !POOL.containsKey(profileId);
+    }
+
+    /** Id profil yang WebView utamanya hidup (sapuan hemat RAM). */
+    static java.util.List<String> aliveProfileIds() {
+        return new java.util.ArrayList<>(POOL.keySet());
+    }
+
+    /** Profil yang sedang tampil, atau null bila tidak ada. */
+    static String activeProfileId() {
+        for (Entry e : POOL.values()) {
+            if (e.active) return e.profileId;
+        }
+        return null;
+    }
+
+    static long lastActiveMs(String profileId) {
+        Entry entry = POOL.get(profileId);
+        return entry == null ? 0L : entry.lastActiveMs;
+    }
+
+    /** Segarkan cap waktu aktif profil ini (sedang dilihat/baru ditinggal). */
+    static void touchProfile(String profileId, long nowMs) {
+        Entry entry = POOL.get(profileId);
+        if (entry != null) entry.lastActiveMs = nowMs;
+    }
+
     /** Tandai satu entry sebagai profil yang tampil; yang lain tersembunyi
      *  tapi tetap hidup bertumpuk di container WebActivity. */
     static void setActive(Entry activeEntry) {
-        for (Entry e : POOL.values()) e.active = (e == activeEntry);
+        for (Entry e : POOL.values()) {
+            e.active = (e == activeEntry);
+            if (e.active) e.lastActiveMs = System.currentTimeMillis();
+        }
     }
 
     /** Snapshot entry yang hidup, untuk jeda/lanjut semua saat activity
@@ -290,6 +362,9 @@ public final class WebViewPool {
         if (parent != null) parent.removeView(entry.webView);
         entry.hostRef = null;
         entry.active = false;
+        // Keluar ke daftar profil: profil mulai menua dari sekarang
+        // untuk tidur hemat RAM.
+        entry.lastActiveMs = System.currentTimeMillis();
         entry.contextWrapper.setBaseContext(appContext);
         if (entry.loaded) entry.webView.onPause();
         CookieManager.getInstance().flush();
@@ -304,17 +379,44 @@ public final class WebViewPool {
         // penghapusan profil dipicu.
         ProfileTabs.destroyProfile(profileId);
         LAST_SAFE_URL.remove(profileId);
+        SLEEPING_PROFILES.remove(profileId);
         Entry entry = POOL.remove(profileId);
         if (entry != null) destroyEntry(entry, false);
     }
 
-    /** Evict karena batas pool/tekanan memori: simpan URL aman terakhir. */
+    /** Evict karena batas pool: simpan URL aman terakhir. */
     private static void evict(String profileId) {
         Entry entry = POOL.remove(profileId);
         if (entry != null) destroyEntry(entry, true);
     }
 
-    /** Lepas semua WebView yang sedang tidak tampil (tekanan memori). */
+    /**
+     * Tidurkan profil (hemat RAM): WebView utama dilepas dari pool
+     * (URL aman terakhir disimpan, sesi login tetap di profil
+     * WebView-nya) dan profil ditandai tidur untuk indikator UI.
+     * Tab ekstranya ditidurkan pemanggil ({@link MemorySaver})
+     * setelah memastikan tidak ada otorisasi/unduhan berjalan.
+     * Profil tanpa WebView utama (sudah dievict batas pool) tetap
+     * ditandai tidur bila tab ekstranya yang ditidurkan.
+     */
+    static void sleepProfile(String profileId) {
+        evict(profileId);
+        SLEEPING_PROFILES.add(profileId);
+    }
+
+    /** Profil tidak boleh dievict: otorisasi belum selesai / unduhan. */
+    private static boolean evictProtected(Entry entry) {
+        return ProfileTabs.hasAuthProtected(entry.profileId)
+                || Downloads.hasActiveForProfile(entry.webViewProfileName)
+                || Downloads.hasActiveFor(entry.webView);
+    }
+
+    /**
+     * Lepas semua WebView yang sedang tidak tampil (tekanan memori),
+     * kecuali profil yang otorisasinya belum selesai / unduhannya
+     * berjalan. Yang dilepas ditandai tidur (indikator + preload
+     * tidak membangunkannya diam-diam).
+     */
     public static void releaseIdle() {
         String activeProfileId = null;
         Iterator<Map.Entry<String, Entry>> it = POOL.entrySet().iterator();
@@ -322,9 +424,10 @@ public final class WebViewPool {
             Entry entry = it.next().getValue();
             if (entry.active) {
                 activeProfileId = entry.profileId;
-            } else {
+            } else if (!evictProtected(entry)) {
                 it.remove();
                 destroyEntry(entry, true);
+                SLEEPING_PROFILES.add(entry.profileId);
             }
         }
         // Tab ekstra ikut ditidurkan kecuali tab aktif profil tampil;
@@ -332,13 +435,15 @@ public final class WebViewPool {
         ProfileTabs.sleepIdle(activeProfileId,
                 activeProfileId == null ? ProfileTabs.MAIN_TAB_ID
                         : ProfileTabs.activeTabId(activeProfileId));
+        MemorySaver.notifyUi();
     }
 
     private static void trimToLimit(String keepProfileId, int limit) {
         while (POOL.size() > limit) {
             String victimId = null;
             for (Map.Entry<String, Entry> e : POOL.entrySet()) {
-                if (!e.getKey().equals(keepProfileId) && !e.getValue().active) {
+                if (!e.getKey().equals(keepProfileId) && !e.getValue().active
+                        && !evictProtected(e.getValue())) {
                     victimId = e.getKey(); // yang pertama = paling lama tidak dipakai
                     break;
                 }
@@ -366,8 +471,27 @@ public final class WebViewPool {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    /**
+     * Muat tab utama yang ditunda (tab utama dipilih / callback
+     * masuk): URL aman terakhir, atau beranda muse.ai.
+     */
+    static void ensureMainLoaded(Entry entry) {
+        if (entry == null || !entry.mainLoadDeferred) return;
+        entry.mainLoadDeferred = false;
+        entry.webView.loadUrl(entry.lastSafeUrl != null
+                ? entry.lastSafeUrl : HOME_URL);
+    }
+
+    /** Muat URL tertentu di tab utama, membatalkan penundaan muat. */
+    static void loadMainUrl(Entry entry, String url) {
+        if (entry == null) return;
+        entry.mainLoadDeferred = false;
+        entry.webView.loadUrl(url);
+    }
+
     private static Entry create(Context appContext, String profileId,
-                                String webViewProfileName) {
+                                String webViewProfileName,
+                                boolean deferMainLoad) {
         Strings.init(appContext);
         MutableContextWrapper wrapper = new MutableContextWrapper(appContext);
         WebView webView = new WebView(wrapper);
@@ -525,7 +649,11 @@ public final class WebViewPool {
         webView.setVisibility(View.VISIBLE);
         String restore = LAST_SAFE_URL.get(profileId);
         entry.lastSafeUrl = isSafeRestoreUrl(restore) ? restore : null;
-        webView.loadUrl(entry.lastSafeUrl != null ? entry.lastSafeUrl : HOME_URL);
+        entry.mainLoadDeferred = deferMainLoad;
+        if (!deferMainLoad) {
+            webView.loadUrl(entry.lastSafeUrl != null
+                    ? entry.lastSafeUrl : HOME_URL);
+        }
         return entry;
     }
 

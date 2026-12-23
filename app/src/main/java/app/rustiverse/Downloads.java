@@ -36,6 +36,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -64,6 +65,10 @@ import java.util.UUID;
  *   raksasa sekali jalan rawan gagal IPC. Batas 32 MB: di atas itu
  *   ditolak jujur lewat toast, bukan dipotong diam-diam.
  * - data: URL di-decode langsung di Java (batas ukuran sama).
+ * Unduhan yang berjalan dilacak ({@link #hasActiveFor} /
+ * {@link #hasActiveForProfile}) supaya hemat RAM tidak menidurkan
+ * tab/profil pemiliknya di tengah unduhan: blob/data sampai
+ * tersimpan/gagal, http sampai DownloadManager selesai/gagal.
  * Bytes blob/data disimpan ke Downloads publik lewat MediaStore
  * (API 29+, IS_PENDING selama menulis); API 26-28 jatuh ke folder
  * Downloads khusus aplikasi (getExternalFilesDir) tanpa izin baru,
@@ -84,6 +89,79 @@ final class Downloads {
 
     private Downloads() {}
 
+    // --- Pelacakan unduhan berjalan (perlindungan hemat RAM) ---
+
+    private static final class Active {
+        final java.lang.ref.WeakReference<WebView> owner;
+        final String webViewProfileName;
+        /** Id DownloadManager untuk http; -1 = blob/data di memori. */
+        volatile long downloadManagerId = -1L;
+        volatile boolean done;
+        Active(WebView owner, String webViewProfileName) {
+            this.owner = new java.lang.ref.WeakReference<>(owner);
+            this.webViewProfileName = webViewProfileName;
+        }
+    }
+    private static final List<Active> ACTIVE =
+            Collections.synchronizedList(new ArrayList<>());
+    private static volatile Context appContext;
+
+    /** Ada unduhan berjalan milik WebView ini (tab/profil utama). */
+    static boolean hasActiveFor(WebView owner) {
+        if (owner == null) return false;
+        pruneActive();
+        synchronized (ACTIVE) {
+            for (Active active : ACTIVE) {
+                if (active.owner.get() == owner) return true;
+            }
+        }
+        return false;
+    }
+    /** Ada unduhan berjalan milik profil WebView ini. */
+    static boolean hasActiveForProfile(String webViewProfileName) {
+        if (webViewProfileName == null) return false;
+        pruneActive();
+        synchronized (ACTIVE) {
+            for (Active active : ACTIVE) {
+                if (webViewProfileName.equals(active.webViewProfileName)) return true;
+            }
+        }
+        return false;
+    }
+    /** Buang pelacakan selesai; ragu = tetap dilacak. */
+    private static void pruneActive() {
+        synchronized (ACTIVE) {
+            Iterator<Active> it = ACTIVE.iterator();
+            while (it.hasNext()) {
+                Active active = it.next();
+                if (active.downloadManagerId >= 0) {
+                    if (downloadManagerFinished(active.downloadManagerId)) it.remove();
+                } else if (active.done) {
+                    it.remove();
+                }
+            }
+        }
+    }
+    private static boolean downloadManagerFinished(long id) {
+        Context app = appContext;
+        if (app == null) return false;
+        try {
+            DownloadManager manager = (DownloadManager)
+                    app.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) return false;
+            try (android.database.Cursor cursor = manager.query(
+                    new DownloadManager.Query().setFilterById(id))) {
+                if (cursor == null || !cursor.moveToFirst()) return true;
+                int status = cursor.getInt(cursor.getColumnIndexOrThrow(
+                        DownloadManager.COLUMN_STATUS));
+                return status == DownloadManager.STATUS_SUCCESSFUL
+                        || status == DownloadManager.STATUS_FAILED;
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /**
      * Mulai unduhan untuk profil pemilik WebView ini.
      *
@@ -102,31 +180,40 @@ final class Downloads {
                       String url, String userAgent, String contentDisposition,
                       String mimeType, long contentLength, Runnable onSuccess) {
         Context app = context.getApplicationContext();
+        appContext = app;
         if (url == null) {
             toast(app, Strings.t("download_failed"));
             return;
         }
         String scheme = Uri.parse(url).getScheme();
+        boolean known = "http".equals(scheme) || "https".equals(scheme)
+                || "blob".equals(scheme) || "data".equals(scheme);
+        if (!known) {
+            toast(app, Strings.t("download_failed"));
+            return;
+        }
+        Active active = new Active(owner, webViewProfileName);
+        ACTIVE.add(active);
+        Runnable onDone = () -> active.done = true;
         if ("http".equals(scheme) || "https".equals(scheme)) {
-            startHttp(app, webViewProfileName, url, userAgent,
-                    contentDisposition, mimeType, onSuccess);
+            startHttp(app, active, webViewProfileName, url, userAgent,
+                    contentDisposition, mimeType, onSuccess, onDone);
         } else if ("blob".equals(scheme)) {
             startBlob(app, owner, url, contentDisposition, mimeType,
-                    contentLength, onSuccess);
-        } else if ("data".equals(scheme)) {
-            startData(app, url, contentDisposition, mimeType,
-                    contentLength, onSuccess);
+                    contentLength, onSuccess, onDone);
         } else {
-            toast(app, Strings.t("download_failed"));
+            startData(app, url, contentDisposition, mimeType,
+                    contentLength, onSuccess, onDone);
         }
     }
 
     // --- http/https: DownloadManager sistem + cookie profil ---
 
-    private static void startHttp(Context app, String webViewProfileName,
+    private static void startHttp(Context app, Active active,
+                                  String webViewProfileName,
                                   String url, String userAgent,
                                   String contentDisposition, String mimeType,
-                                  Runnable onSuccess) {
+                                  Runnable onSuccess, Runnable onDone) {
         String fileName = fileNameFor(url, contentDisposition, mimeType);
         try {
             DownloadManager manager =
@@ -151,8 +238,9 @@ final class Downloads {
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             request.setDestinationInExternalPublicDir(
                     Environment.DIRECTORY_DOWNLOADS, fileName);
-            manager.enqueue(request);
+            active.downloadManagerId = manager.enqueue(request);
         } catch (Exception e) {
+            onDone.run();
             toast(app, Strings.t("download_failed"));
             return;
         }
@@ -521,12 +609,15 @@ final class Downloads {
 
     private static void startBlob(Context app, WebView owner, String url,
                                   String contentDisposition, String mimeType,
-                                  long contentLength, Runnable onSuccess) {
+                                  long contentLength, Runnable onSuccess,
+                                  Runnable onDone) {
         if (owner == null) {
+            onDone.run();
             toast(app, Strings.t("download_failed"));
             return;
         }
         if (contentLength > MAX_IN_MEMORY_BYTES) {
+            onDone.run();
             toast(app, Strings.t("download_too_large"));
             return;
         }
@@ -584,7 +675,7 @@ final class Downloads {
                 + "attempt(0);"
                 + "return 'STARTED';})()";
         BlobFetch fetch = new BlobFetch(app, owner, key, fileName, mimeType,
-                contentLength, script, onSuccess);
+                contentLength, script, onSuccess, onDone);
         // Urutan jalur: titipan penangkap document-start (paling
         // andal, file ditangkap sebelum klik) -> fetch blob dari
         // frame same-origin -> cache intercept https -> toast jujur.
@@ -601,6 +692,7 @@ final class Downloads {
         private final long contentLength;
         private final String frameScript;
         private final Runnable onSuccess;
+        private final Runnable onDone;
         private final Handler main = new Handler(Looper.getMainLooper());
         private final long deadline = SystemClock.uptimeMillis() + BLOB_TIMEOUT_MS;
         private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -608,7 +700,7 @@ final class Downloads {
 
         BlobFetch(Context app, WebView owner, String key, String fileName,
                   String mimeType, long contentLength, String frameScript,
-                  Runnable onSuccess) {
+                  Runnable onSuccess, Runnable onDone) {
             this.app = app;
             this.owner = owner;
             this.key = key;
@@ -617,6 +709,7 @@ final class Downloads {
             this.contentLength = contentLength;
             this.frameScript = frameScript;
             this.onSuccess = onSuccess;
+            this.onDone = onDone;
         }
 
         /**
@@ -701,7 +794,8 @@ final class Downloads {
             String name = cached.name != null && !cached.name.isEmpty()
                     ? cached.name : fileName;
             saveBytes(app, cached.bytes, name,
-                    cached.mime != null ? cached.mime : mimeType, onSuccess);
+                    cached.mime != null ? cached.mime : mimeType, onSuccess,
+                    onDone);
         }
 
         void poll() {
@@ -777,7 +871,7 @@ final class Downloads {
                 cleanup();
                 done = true;
                 saveBytes(app, bytes.toByteArray(), fileName, mimeType,
-                        onSuccess);
+                        onSuccess, onDone);
                 return;
             }
             if (SystemClock.uptimeMillis() > deadline) {
@@ -826,6 +920,7 @@ final class Downloads {
             if (done) return;
             done = true;
             cleanup();
+            onDone.run();
             toast(app, message);
         }
 
@@ -850,13 +945,16 @@ final class Downloads {
 
     private static void startData(Context app, String url,
                                   String contentDisposition, String mimeType,
-                                  long contentLength, Runnable onSuccess) {
+                                  long contentLength, Runnable onSuccess,
+                                  Runnable onDone) {
         if (contentLength > MAX_IN_MEMORY_BYTES) {
+            onDone.run();
             toast(app, Strings.t("download_too_large"));
             return;
         }
         int comma = url.indexOf(',');
         if (comma < 0) {
+            onDone.run();
             toast(app, Strings.t("download_failed"));
             return;
         }
@@ -876,14 +974,16 @@ final class Downloads {
                         ? Base64.decode(payload, Base64.DEFAULT)
                         : percentDecode(payload);
             } catch (Exception e) {
+                onDone.run();
                 postToast(app, Strings.t("download_failed"));
                 return;
             }
             if (data.length > MAX_IN_MEMORY_BYTES) {
+                onDone.run();
                 postToast(app, Strings.t("download_too_large"));
                 return;
             }
-            saveBytes(app, data, fileName, mime, onSuccess);
+            saveBytes(app, data, fileName, mime, onSuccess, onDone);
         }, "rustiverse-download-data").start();
     }
 
@@ -911,7 +1011,8 @@ final class Downloads {
 
     /** Simpan di thread latar; toast + onSuccess di main thread. */
     private static void saveBytes(Context app, byte[] data, String rawName,
-                                  String mimeType, Runnable onSuccess) {
+                                  String mimeType, Runnable onSuccess,
+                                  Runnable onDone) {
         String fileName = sniffedName(data, rawName);
         new Thread(() -> {
             boolean publicDownloads = Build.VERSION.SDK_INT >= 29;
@@ -924,10 +1025,13 @@ final class Downloads {
                     toast(app, Strings.f(publicDownloads
                             ? "download_saved" : "download_saved_app", fileName));
                     if (onSuccess != null) onSuccess.run();
+                    onDone.run();
                 });
             } else {
-                main.post(() -> toast(app,
-                        Strings.t("download_failed_save")));
+                main.post(() -> {
+                    toast(app, Strings.t("download_failed_save"));
+                    onDone.run();
+                });
             }
         }, "rustiverse-download-save").start();
     }

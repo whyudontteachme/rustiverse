@@ -30,9 +30,14 @@ public final class Profiles {
 
         /** Nama profil WebView (AndroidX WebKit) untuk akun ini. */
         public String webViewProfileName() {
-            String cleaned = id.replaceAll("[^A-Za-z0-9_]", "");
-            return cleaned.isEmpty() ? "rustiverse_default" : "rustiverse_" + cleaned;
+            return Profiles.webViewProfileName(id);
         }
+    }
+
+    /** Nama profil WebView (AndroidX WebKit) dari id profil. */
+    public static String webViewProfileName(String id) {
+        String cleaned = id == null ? "" : id.replaceAll("[^A-Za-z0-9_]", "");
+        return cleaned.isEmpty() ? "rustiverse_default" : "rustiverse_" + cleaned;
     }
 
     private static final String PREFS = "rustiverse_profiles";

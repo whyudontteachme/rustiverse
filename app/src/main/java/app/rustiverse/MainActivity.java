@@ -57,6 +57,13 @@ public class MainActivity extends Activity {
     private TextView supporterBadge;
     private Button supporterLink;
     private LinearLayout updateBannerContainer;
+    // Pengaturan hemat RAM: tombol mode + chip menit, digambar ulang
+    // gayanya tiap pilihan berubah (tanpa recreate).
+    private final List<Button> memoryModeButtons = new ArrayList<>();
+    private final List<Button> memoryTabMinuteButtons = new ArrayList<>();
+    private final List<Button> memoryProfileMinuteButtons =
+            new ArrayList<>();
+    private final Runnable memoryListener = () -> refreshList();
     // JSON ekspor yang menunggu tujuan file dari SAF (CreateDocument).
     private String pendingExportJson;
 
@@ -239,6 +246,10 @@ public class MainActivity extends Activity {
         supporterRow.addView(supporterLink);
         updateSupporterRow();
 
+        // Hemat RAM: mode Hemat/Seimbang/Tanpa tidur + ambang menit
+        // tidur tab/profil (persisten, default Seimbang 30/60).
+        body.addView(memorySettingsCard());
+
         // Ekspor/impor profil+pengaturan (JSON via SAF; tanpa sesi,
         // password, atau kode supporter — lihat Backup).
         LinearLayout backupRow = new LinearLayout(this);
@@ -311,12 +322,18 @@ public class MainActivity extends Activity {
             recreate();
             return;
         }
+        // Sapu tidur hemat RAM dulu (profil yang kelamaan tidak
+        // aktif tidur + indikatornya tampil), baru preload yang
+        // tidak membangunkan profil tidur.
+        MemorySaver.setListener(memoryListener);
+        MemorySaver.sweepNow(this);
         refreshList();
         schedulePreload();
     }
 
     @Override
     protected void onPause() {
+        MemorySaver.clearListener(memoryListener);
         preloadHandler.removeCallbacksAndMessages(null);
         super.onPause();
     }
@@ -348,6 +365,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < Math.min(limit, used.size()); i++) {
             Profiles.Profile p = used.get(i);
             if (WebViewPool.isAlive(p.id)) continue;
+            // Profil tidur hemat RAM hanya bangun oleh ketukan
+            // pengguna, bukan preload diam-diam.
+            if (WebViewPool.isSleeping(p.id)) continue;
             preloadHandler.postDelayed(
                     () -> WebViewPool.preload(this, p.id, p.webViewProfileName()), delayMs);
             delayMs += 1500;
@@ -624,7 +644,9 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams cp = matchWrap();
         cp.topMargin = Theme.dp(this, 8);
         card.setLayoutParams(cp);
-        card.setContentDescription(Strings.f(this, "profile_cd", p.name));
+        boolean sleeping = WebViewPool.isSleeping(p.id);
+        card.setContentDescription(Strings.f(this, sleeping
+                ? "profile_sleeping_cd" : "profile_cd", p.name));
         card.setOnClickListener(v -> openProfile(p, null));
 
         LinearLayout topRow = new LinearLayout(this);
@@ -651,8 +673,10 @@ public class MainActivity extends Activity {
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(name);
-        TextView sub = text(Strings.t(this, multiProfileSupported()
-                        ? "session_separate" : "session_mixed"),
+        TextView sub = text(sleeping
+                        ? Strings.t(this, "profile_sleeping_sub")
+                        : Strings.t(this, multiProfileSupported()
+                                ? "session_separate" : "session_mixed"),
                 12, theme.muted, false);
         sub.setSingleLine(true);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -692,6 +716,22 @@ public class MainActivity extends Activity {
         route.setEllipsize(android.text.TextUtils.TruncateAt.END);
         routeRow.addView(route, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (sleeping) {
+            // Pill teks+bentuk (bukan warna saja), ikut tema.
+            TextView pill = text(Strings.t(this, "pill_sleeping"), 10,
+                    theme.accentSoft, true);
+            pill.setTypeface(theme.labelTypeface());
+            pill.setPadding(Theme.dp(this, 7), Theme.dp(this, 2),
+                    Theme.dp(this, 7), Theme.dp(this, 2));
+            pill.setBackground(theme.filled(theme.activeBg, 999, this));
+            LinearLayout.LayoutParams pillParams =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            pillParams.leftMargin = Theme.dp(this, 6);
+            routeRow.addView(pill, pillParams);
+            topRow.setAlpha(0.65f);
+        }
         metaBox.addView(routeRow);
 
         // Aksi kartu: edit jalur, ganti nama, hapus.
@@ -746,6 +786,159 @@ public class MainActivity extends Activity {
                 Theme.dp(this, 48), Theme.dp(this, 48)));
 
         return card;
+    }
+
+    /**
+     * Kartu pengaturan hemat RAM ringkas: tiga mode sejajar
+     * (Hemat/Seimbang/Tanpa tidur), chip preset menit tab dan
+     * profil, catatan jujur soal draft/scroll + perlindungan tab
+     * utama/login/unduhan. Pilihan persisten lewat
+     * {@link MemorySaver} dan langsung disapu; memilih mode
+     * menerapkan preset menitnya, memilih menit mengubah ambang
+     * mode yang sedang aktif. Mode Tanpa tidur menonaktifkan chip
+     * menit (menit terakhir dipertahankan).
+     */
+    private View memorySettingsCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Theme.dp(this, 16), Theme.dp(this, 14),
+                Theme.dp(this, 16), Theme.dp(this, 14));
+        card.setBackground(theme.surface(16, this));
+        LinearLayout.LayoutParams cp = matchWrap();
+        cp.topMargin = Theme.dp(this, 18);
+        card.setLayoutParams(cp);
+        card.addView(monoLabel(Strings.t(this, "memory_label")));
+
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams modesParams = matchWrap();
+        modesParams.topMargin = Theme.dp(this, 10);
+        card.addView(modes, modesParams);
+        MemorySaver.Mode[] modeValues = {
+                MemorySaver.Mode.SAVING, MemorySaver.Mode.BALANCED,
+                MemorySaver.Mode.OFF};
+        String[] modeKeys = {"memory_saving", "memory_balanced",
+                "memory_off"};
+        for (int i = 0; i < modeValues.length; i++) {
+            MemorySaver.Mode mode = modeValues[i];
+            Button button = memoryChip(Strings.t(this, modeKeys[i]));
+            button.setContentDescription(Strings.f(this, "memory_mode_cd",
+                    Strings.t(this, modeKeys[i])));
+            button.setTag(mode);
+            button.setOnClickListener(v -> {
+                MemorySaver.Settings current = MemorySaver.load(this);
+                MemorySaver.save(this,
+                        MemorySaver.preset(mode, current));
+                refreshMemorySettings();
+                MemorySaver.sweepNow(this);
+                refreshList();
+            });
+            memoryModeButtons.add(button);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    0, Theme.dp(this, 48), 1f);
+            if (i > 0) bp.leftMargin = Theme.dp(this, 6);
+            modes.addView(button, bp);
+        }
+
+        card.addView(memoryMinutesRow("memory_tab_after",
+                MemorySaver.TAB_PRESETS, true));
+        card.addView(memoryMinutesRow("memory_profile_after",
+                MemorySaver.PROFILE_PRESETS, false));
+
+        TextView note = text(Strings.t(this, "memory_note"), 13,
+                theme.muted, false);
+        note.setLineSpacing(0, 1.25f);
+        note.setPadding(0, Theme.dp(this, 10), 0, 0);
+        card.addView(note);
+        refreshMemorySettings();
+        return card;
+    }
+
+    /** Baris label + chip preset menit (tab atau profil). */
+    private View memoryMinutesRow(String labelKey, int[] presets,
+                                  boolean tabRow) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rp = matchWrap();
+        rp.topMargin = Theme.dp(this, 8);
+        row.setLayoutParams(rp);
+        TextView label = text(Strings.t(this, labelKey), 13,
+                theme.muted, false);
+        row.addView(label, new LinearLayout.LayoutParams(
+                Theme.dp(this, 92), ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (int minutes : presets) {
+            Button chip = memoryChip(
+                    Strings.f(this, "memory_minutes", minutes));
+            chip.setContentDescription(Strings.f(this, tabRow
+                    ? "memory_tab_minutes_cd"
+                    : "memory_profile_minutes_cd", minutes));
+            chip.setTag(minutes);
+            chip.setOnClickListener(v -> {
+                MemorySaver.Settings current = MemorySaver.load(this);
+                if (!current.enabled()) return;
+                MemorySaver.save(this, new MemorySaver.Settings(
+                        current.mode,
+                        tabRow ? minutes : current.tabMinutes,
+                        tabRow ? current.profileMinutes : minutes));
+                refreshMemorySettings();
+                MemorySaver.sweepNow(this);
+                refreshList();
+            });
+            (tabRow ? memoryTabMinuteButtons
+                    : memoryProfileMinuteButtons).add(chip);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    0, Theme.dp(this, 44), 1f);
+            bp.leftMargin = Theme.dp(this, 4);
+            row.addView(chip, bp);
+        }
+        return row;
+    }
+
+    private Button memoryChip(String label) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setPadding(Theme.dp(this, 4), 0, Theme.dp(this, 4), 0);
+        return button;
+    }
+
+    /** Gaya terpilih/tidak untuk mode + chip menit, ikut tema. */
+    private void refreshMemorySettings() {
+        MemorySaver.Settings settings = MemorySaver.load(this);
+        for (Button button : memoryModeButtons) {
+            styleMemoryChip(button,
+                    button.getTag() == settings.mode, true);
+        }
+        for (Button button : memoryTabMinuteButtons) {
+            styleMemoryChip(button,
+                    Integer.valueOf(settings.tabMinutes)
+                            .equals(button.getTag()),
+                    settings.enabled());
+        }
+        for (Button button : memoryProfileMinuteButtons) {
+            styleMemoryChip(button,
+                    Integer.valueOf(settings.profileMinutes)
+                            .equals(button.getTag()),
+                    settings.enabled());
+        }
+    }
+
+    private void styleMemoryChip(Button button, boolean selected,
+                                 boolean enabled) {
+        button.setEnabled(enabled);
+        button.setAlpha(enabled ? 1f : 0.45f);
+        button.setTypeface(selected ? Typeface.DEFAULT_BOLD
+                : Typeface.DEFAULT);
+        button.setTextColor(selected ? theme.accentInk : theme.text);
+        button.setBackground(selected
+                ? theme.filled(theme.accent, 10, this)
+                : theme.surface(10, this));
     }
 
     private void openProfile(Profiles.Profile p, String popupUrl) {

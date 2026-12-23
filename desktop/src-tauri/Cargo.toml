@@ -31,3 +31,10 @@ strip = true
 lto = true
 codegen-units = 1
 opt-level = "s"
+
+# Suspend minimize + target memori WebView2 (ICoreWebView2_3/_19)
+# lewat controller dari Tauri with_webview; versi sama dengan yang
+# sudah ditarik wry supaya tidak ada salinan kedua di lockfile.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"

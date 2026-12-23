@@ -50,7 +50,7 @@ separate profiles for you to sign in to.
   authorization tabs or tabs with a download running. Modes:
   Saver / Balanced / Never sleep, default Balanced (tabs 30 min,
   profiles 60 min) so existing behavior does not change silently;
-  Saver is 5/15 min. Sleeping tabs/profiles show a dimmed chip
+  Saver is 2/5 min. On Windows, minimizing the window suspends profile pages (WebView2 TrySuspend) and lowers their memory target; restoring resumes them without reloading. Sign-in tabs and running downloads are never suspended. Sleeping tabs/profiles show a dimmed chip
   with a sleeping badge. The active page itself is still ~200 MB —
   that is muse.ai — the point is the total stays around 400 MB
   even with many profiles and tabs.

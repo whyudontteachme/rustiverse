@@ -13,7 +13,7 @@ import java.util.Set;
  * Hemat RAM Android: tab ekstra lama tidak dibuka dan profil lama
  * tidak aktif ditidurkan (WebView dihancurkan, URL + sesi login
  * tetap, bangun memuat ulang). Cermin perilaku desktop:
- * mode Hemat (tab 5 / profil 15 menit), Seimbang (30 / 60, default),
+ * mode Hemat (tab 2 / profil 5 menit), Seimbang (30 / 60, default),
  * Tanpa tidur; menit bisa dipilih dari preset yang sama.
  *
  * Yang tidak pernah ditidurkan pemeriksa berkala ini:
@@ -60,15 +60,15 @@ final class MemorySaver {
     }
 
     /** Preset menit yang boleh dipilih UI (sama dengan desktop). */
-    static final int[] TAB_PRESETS = {5, 10, 15, 30, 60};
-    static final int[] PROFILE_PRESETS = {15, 30, 60, 120, 240};
+    static final int[] TAB_PRESETS = {2, 5, 10, 15, 30, 60};
+    static final int[] PROFILE_PRESETS = {5, 15, 30, 60, 120, 240};
 
     private static final String PREFS = "rustiverse_settings";
     private static final String KEY_MODE = "memory_mode";
     private static final String KEY_TAB_MINUTES = "memory_tab_minutes";
     private static final String KEY_PROFILE_MINUTES =
             "memory_profile_minutes";
-    /** Pemeriksa berkala; ambang terkecil 5 menit, semenit cukup. */
+    /** Pemeriksa berkala; ambang terkecil 2 menit, semenit cukup. */
     private static final long SWEEP_INTERVAL_MS = 60_000L;
 
     /** Pengaturan hemat RAM yang sudah disanitasi. */
@@ -109,14 +109,14 @@ final class MemorySaver {
     }
 
     /**
-     * Preset menit tiap mode: Hemat 5/15, Seimbang 30/60. Tanpa
+     * Preset menit tiap mode: Hemat 2/5, Seimbang 30/60. Tanpa
      * tidur mempertahankan menit terakhir (current boleh null =
      * preset Seimbang).
      */
     static Settings preset(Mode mode, Settings current) {
         switch (mode) {
             case SAVING:
-                return new Settings(mode, 5, 15);
+                return new Settings(mode, 2, 5);
             case OFF:
                 return new Settings(mode,
                         current != null ? current.tabMinutes : 30,

@@ -292,10 +292,10 @@ function tabIdForJump(tabs, digit) {
 // Preset hemat RAM: pilihan menit yang boleh dipilih UI dan
 // preset menit tiap mode (cermin MEMORY_*_PRESETS /
 // preset_minutes di Rust; Rust tetap menyanitasi ulang).
-const MEMORY_TAB_PRESETS = [5, 10, 15, 30, 60];
-const MEMORY_PROFILE_PRESETS = [15, 30, 60, 120, 240];
+const MEMORY_TAB_PRESETS = [2, 5, 10, 15, 30, 60];
+const MEMORY_PROFILE_PRESETS = [5, 15, 30, 60, 120, 240];
 function memoryPreset(mode) {
-  if (mode === "saving") return { tabMinutes: 5, profileMinutes: 15 };
+  if (mode === "saving") return { tabMinutes: 2, profileMinutes: 5 };
   if (mode === "balanced") return { tabMinutes: 30, profileMinutes: 60 };
   return null; // "off": menit terakhir dipertahankan
 }
@@ -346,7 +346,7 @@ const STRINGS = {
     memoryTabAfter: "Tabs after",
     memoryProfileAfter: "Profiles after",
     memoryMinutes: "{n} min",
-    memoryNote: "Sleeping tabs reload when opened — drafts and scroll aren't kept. Sign-in tabs and downloads never sleep.",
+    memoryNote: "Saver sleeps tabs after 2 min and profiles after 5 min. Sleeping tabs reload when opened — drafts and scroll aren't kept. On Windows, minimizing suspends pages without reloading. Sign-in tabs and downloads never sleep.",
     downloadStarted: "Downloading {file}…",
     downloadSaved: "Saved to Downloads: {file}",
     downloadFailed: "Download failed: {file}",
@@ -681,7 +681,7 @@ custom skill with license and source attribution.`,
     memoryTabAfter: "Tab setelah",
     memoryProfileAfter: "Profil setelah",
     memoryMinutes: "{n} mnt",
-    memoryNote: "Tab tidur dimuat ulang saat dibuka — draft dan scroll tidak dipertahankan. Tab login dan unduhan tidak pernah ditidurkan.",
+    memoryNote: "Hemat menidurkan tab setelah 2 mnt dan profil setelah 5 mnt. Tab tidur dimuat ulang saat dibuka — draft dan scroll tidak dipertahankan. Di Windows, minimize membekukan halaman tanpa memuat ulang. Tab login dan unduhan tidak pernah ditidurkan.",
     downloadStarted: "Mengunduh {file}…",
     downloadSaved: "Tersimpan di Downloads: {file}",
     downloadFailed: "Unduhan gagal: {file}",

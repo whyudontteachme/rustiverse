@@ -73,8 +73,16 @@
 //! ditidurkan, supaya callback MCP/OAuth dan unduhan tidak rusak.
 //! Mode Hemat/Seimbang/Tanpa tidur + ambang menit persisten di
 //! memory-settings.json; default Seimbang (tab 30 mnt, profil
-//! 60 mnt), Hemat tab 5/profil 15. Pemeriksa berkala 30 detik di
-//! thread terpisah, tidak memblokir UI.
+//! 60 mnt), Hemat tab 2/profil 5. Pemeriksa berkala 30 detik di
+//! thread terpisah, tidak memblokir UI. Di Windows, jendela yang
+//! di-minimize membekukan webview profil/tab (WebView2
+//! `ICoreWebView2_3::TrySuspend`) dan menurunkan target memori
+//! (`ICoreWebView2_19::SetMemoryUsageTargetLevel` Low); restore
+//! me-Resume tanpa reload. Tab otorisasi belum selesai dan tab
+//! dengan unduhan berjalan tidak dibekukan. Webview profil/tab
+//! yang tidak aktif juga ditargetkan Low oleh pemeriksa berkala.
+//! macOS/Linux tidak punya padanan suspend ini (no-op jujur);
+//! tidur berbasis waktu tetap jalan di semua platform.
 //!
 //! v1.0 model supporter: free maks 3 akun, supporter maks 8,
 //! unlimited tanpa batas; semua fitur lain terbuka di semua tier.
@@ -85,7 +93,7 @@
 //! di atas batas tetap jalan (grandfather); hanya penambahan
 //! profil baru yang ditahan saat jumlah profil mencapai batas.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -758,16 +766,16 @@ impl ProfileTabs {
 struct Tabs(Mutex<HashMap<String, ProfileTabs>>);
 
 /// Preset menit ambang tidur tab yang boleh dipilih UI.
-const MEMORY_TAB_PRESETS: [u64; 5] = [5, 10, 15, 30, 60];
+const MEMORY_TAB_PRESETS: [u64; 6] = [2, 5, 10, 15, 30, 60];
 /// Preset menit ambang tidur profil yang boleh dipilih UI.
-const MEMORY_PROFILE_PRESETS: [u64; 5] = [15, 30, 60, 120, 240];
+const MEMORY_PROFILE_PRESETS: [u64; 6] = [5, 15, 30, 60, 120, 240];
 /// Jeda pemeriksa hemat RAM berkala. Cukup jarang supaya tidak
 /// terasa di CPU, cukup sering supaya ambang menit dihormati.
 const MEMORY_SWEEP_INTERVAL_SECS: u64 = 30;
 
 /// Pengaturan hemat RAM desktop, persisten di
 /// memory-settings.json di app data dir. `mode` = "saving"
-/// (Hemat, preset tab 5/profil 15), "balanced" (Seimbang,
+/// (Hemat, preset tab 2/profil 5), "balanced" (Seimbang,
 /// default, tab 30/profil 60 — ambang lama supaya perilaku
 /// lama tidak berubah diam-diam), atau "off" (Tanpa tidur).
 /// Menitnya bisa dipilih pengguna dari preset; mengganti mode
@@ -806,12 +814,12 @@ impl Default for MemorySettings {
 }
 
 impl MemorySettings {
-    /// Preset menit satu mode: Hemat 5/15, Seimbang (dan mode
+    /// Preset menit satu mode: Hemat 2/5, Seimbang (dan mode
     /// asing) 30/60. Tanpa tidur tidak punya preset sendiri:
     /// menit terakhir dipertahankan untuk saat dihidupkan lagi.
     fn preset_minutes(mode: &str) -> (u64, u64) {
         match mode {
-            "saving" => (5, 15),
+            "saving" => (2, 5),
             _ => (30, 60),
         }
     }
@@ -958,6 +966,249 @@ fn profile_should_sleep(
         return false;
     }
     now_ms.saturating_sub(tabs.last_active_ms) >= settings.profile_minutes * 60_000
+}
+
+/// State suspend minimize (Windows): jendela sedang minimize dan
+/// label webview yang TrySuspend-nya berhasil. Resume hanya untuk
+/// label di set ini, supaya webview yang gagal suspend (halaman
+/// sibuk, runtime lama) tidak di-Resume membabi buta.
+#[derive(Default)]
+struct SuspendState {
+    minimized: bool,
+    suspended: HashSet<String>,
+}
+
+struct SuspendStore(Mutex<SuspendState>);
+
+/// Keputusan murni membekukan satu tab saat minimize. Tidak
+/// pernah: tab sudah tidur (webview-nya tidak ada), sedang
+/// dibuat, otorisasi konektor/MCP belum selesai (callback harus
+/// tetap hidup), atau unduhan berjalan. Tab utama dan tab aktif
+/// BOLEH dibekukan: suspend mempertahankan state halaman persis
+/// (draft/scroll utuh, resume tanpa reload), beda dengan tidur
+/// berbasis waktu yang menutup webview.
+fn tab_suspend_eligible(tab: &TabState, has_download: bool) -> bool {
+    !tab.sleeping && !tab.creating && !tab_auth_protected(tab) && !has_download
+}
+
+/// Label webview profil/tab yang layak dibekukan sekarang.
+fn suspendable_labels(app: &AppHandle) -> Vec<String> {
+    let downloads = active_download_tabs(app);
+    let tabs_state = app.state::<Tabs>();
+    let tabs = tabs_state.0.lock().expect("kunci tab");
+    let mut labels = Vec::new();
+    for (profile_id, profile_tabs) in tabs.iter() {
+        for tab in &profile_tabs.tabs {
+            if tab_suspend_eligible(tab, downloads.contains(&(profile_id.clone(), tab.id))) {
+                labels.push(tab_label(profile_id, tab.id));
+            }
+        }
+    }
+    labels
+}
+
+/// Pasang target memori WebView2 satu webview: Low saat tidak
+/// aktif/minimize, Normal saat dipakai lagi. API
+/// `ICoreWebView2_19::SetMemoryUsageTargetLevel` lewat
+/// `with_webview` Tauri -> controller; runtime lama yang tidak
+/// punya interface itu dilewati diam-diam. Non-Windows no-op.
+#[cfg(windows)]
+fn set_webview_memory_level(app: &AppHandle, label: &str, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
+    };
+    use windows_core::Interface;
+    if let Some(webview) = app.get_webview(label) {
+        let _ = webview.with_webview(move |platform| {
+            if let Ok(core) = unsafe { platform.controller().CoreWebView2() } {
+                if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+                    // 0 = Normal, 1 = Low (nilai enum WebView2).
+                    let level = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL(if low { 1 } else { 0 });
+                    unsafe {
+                        let _ = core19.SetMemoryUsageTargetLevel(level);
+                    }
+                }
+            }
+        });
+    }
+}
+
+#[cfg(not(windows))]
+fn set_webview_memory_level(_app: &AppHandle, _label: &str, _low: bool) {}
+
+/// Bekukan satu webview (Windows): target memori Low lalu
+/// `ICoreWebView2_3::TrySuspend`. Hasil async dicatat ke
+/// SuspendStore; bila jendela keburu di-restore sebelum suspend
+/// selesai, halaman langsung di-Resume lagi di handler supaya
+/// tidak ada webview beku di jendela yang terlihat. Kegagalan
+/// suspend (halaman sibuk/media/unduhan) jujur dibiarkan hidup;
+/// target Low tetap terpasang. Non-Windows no-op.
+#[cfg(windows)]
+fn suspend_webview(app: &AppHandle, label: &str) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows_core::Interface;
+    set_webview_memory_level(app, label, true);
+    let Some(webview) = app.get_webview(label) else {
+        return;
+    };
+    // TrySuspend mensyaratkan webview tersembunyi; jendela sedang
+    // minimize dan restore memasang ulang visibilitas tab.
+    let _ = webview.hide();
+    let handle = app.clone();
+    let label_owned = label.to_string();
+    let _ = webview.with_webview(move |platform| {
+        let Ok(core) = (unsafe { platform.controller().CoreWebView2() }) else {
+            return;
+        };
+        let Ok(core3) = core.cast::<ICoreWebView2_3>() else {
+            return;
+        };
+        let handler_handle = handle.clone();
+        let handler_label = label_owned.clone();
+        let core3_for_handler = core3.clone();
+        let handler = TrySuspendCompletedHandler::create(Box::new(move |result, suspended| {
+            let succeeded = result.is_ok() && suspended;
+            if succeeded {
+                let still_minimized = {
+                    let store = handler_handle.state::<SuspendStore>();
+                    let mut state = store.0.lock().expect("kunci suspend");
+                    if state.minimized {
+                        state.suspended.insert(handler_label.clone());
+                    }
+                    state.minimized
+                };
+                if !still_minimized {
+                    unsafe {
+                        let _ = core3_for_handler.Resume();
+                    }
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = core3.TrySuspend(&handler);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn suspend_webview(_app: &AppHandle, _label: &str) {}
+
+/// Cairkan satu webview yang dibekukan (Windows): Resume tanpa
+/// reload + target memori Normal. Non-Windows no-op.
+#[cfg(windows)]
+fn resume_webview(app: &AppHandle, label: &str) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use windows_core::Interface;
+    if let Some(webview) = app.get_webview(label) {
+        let _ = webview.with_webview(move |platform| {
+            if let Ok(core) = unsafe { platform.controller().CoreWebView2() } {
+                if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
+                    unsafe {
+                        let _ = core3.Resume();
+                    }
+                }
+            }
+        });
+    }
+    set_webview_memory_level(app, label, false);
+}
+
+#[cfg(not(windows))]
+fn resume_webview(_app: &AppHandle, _label: &str) {}
+
+/// Jendela berubah minimize/restore (dipanggil dari thread
+/// pemeriksa kejadian jendela, bukan handler UI): minimize
+/// membekukan semua webview profil/tab yang layak + target Low
+/// untuk shell utama; restore me-Resume yang benar-benar beku,
+/// mengembalikan target Normal, dan memasang ulang visibilitas
+/// tab (suspend menyembunyikan webview-nya). Keadaan yang sama
+/// berulang tidak melakukan apa-apa.
+fn apply_minimized_state(app: &AppHandle, minimized: bool) {
+    {
+        let store = app.state::<SuspendStore>();
+        let mut state = store.0.lock().expect("kunci suspend");
+        if state.minimized == minimized {
+            return;
+        }
+        state.minimized = minimized;
+    }
+    if minimized {
+        set_webview_memory_level(app, MAIN_LABEL, true);
+        for label in suspendable_labels(app) {
+            suspend_webview(app, &label);
+        }
+    } else {
+        set_webview_memory_level(app, MAIN_LABEL, false);
+        let suspended: Vec<String> = {
+            let store = app.state::<SuspendStore>();
+            let mut state = store.0.lock().expect("kunci suspend");
+            state.suspended.drain().collect()
+        };
+        // Webview yang gagal suspend tetap target Low saat
+        // minimize; kembalikan Normal untuk semua yang layak.
+        let mut resumed: HashSet<String> = HashSet::new();
+        for label in suspendable_labels(app) {
+            if suspended.contains(&label) {
+                resume_webview(app, &label);
+                resumed.insert(label);
+            } else {
+                set_webview_memory_level(app, &label, false);
+            }
+        }
+        for label in &suspended {
+            // Label beku yang tab-nya keburu ditutup/ditidurkan
+            // tetap di-Resume bila webview-nya masih ada.
+            if !resumed.contains(label) {
+                resume_webview(app, label);
+            }
+        }
+        let profile_ids: Vec<String> = {
+            let tabs_state = app.state::<Tabs>();
+            let tabs = tabs_state.0.lock().expect("kunci tab");
+            tabs.keys().cloned().collect()
+        };
+        for profile_id in &profile_ids {
+            apply_tab_visibility(app, profile_id, false);
+        }
+        reposition_profile_webviews(app);
+    }
+}
+
+/// Target memori berkala dari pemeriksa hemat RAM: tab aktif
+/// profil aktif Normal, webview profil/tab lain Low. Saat
+/// jendela minimize semua Low (suspend yang menangani sisanya).
+/// Hanya Windows yang punya API-nya; platform lain no-op lewat
+/// `set_webview_memory_level`.
+fn refresh_memory_levels(app: &AppHandle) {
+    let minimized = app
+        .state::<SuspendStore>()
+        .0
+        .lock()
+        .expect("kunci suspend")
+        .minimized;
+    let active = active_id(app);
+    let rows: Vec<(String, bool)> = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        let mut rows = Vec::new();
+        for (profile_id, profile_tabs) in tabs.iter() {
+            for tab in &profile_tabs.tabs {
+                if tab.sleeping || tab.creating {
+                    continue;
+                }
+                let is_visible_tab = !minimized
+                    && active.as_deref() == Some(profile_id.as_str())
+                    && tab.id == profile_tabs.active_tab_id;
+                rows.push((tab_label(profile_id, tab.id), !is_visible_tab));
+            }
+        }
+        rows
+    };
+    for (label, low) in rows {
+        set_webview_memory_level(app, &label, low);
+    }
 }
 
 fn tab_label(profile_id: &str, tab_id: u64) -> String {
@@ -2895,6 +3146,10 @@ fn sleep_sweep(app: &AppHandle) {
         }
         tabs.keys().cloned().collect()
     };
+    // Target memori WebView2 (Windows): yang tidak aktif Low,
+    // tab yang dilihat Normal — berlaku juga mode Tanpa tidur,
+    // karena ini bukan menidurkan halaman.
+    refresh_memory_levels(app);
     if !settings.enabled() {
         return;
     }
@@ -4016,6 +4271,7 @@ pub fn run() {
             fs::create_dir_all(&app_data)?;
             app.manage(SupporterStore::load(&app_data));
             app.manage(MemoryStore::load(&app_data));
+            app.manage(SuspendStore(Mutex::new(SuspendState::default())));
             app.manage(WebviewLifecycle(Mutex::new(())));
             app.manage(ProfileStore::load(app_data));
             app.manage(ActiveProfile(Mutex::new(None)));
@@ -4035,6 +4291,19 @@ pub fn run() {
                         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
                     ) {
                         reposition_profile_webviews(&handle);
+                        // Minimize/restore datang sebagai Resized;
+                        // keadaan minimize dicek dari thread
+                        // terpisah (getter jendela dari handler UI
+                        // bisa deadlock), lalu webview profil/tab
+                        // dibekukan/dicairkan (Windows).
+                        let handle = handle.clone();
+                        std::thread::spawn(move || {
+                            if let Some(window) = handle.get_window(MAIN_LABEL) {
+                                if let Ok(minimized) = window.is_minimized() {
+                                    apply_minimized_state(&handle, minimized);
+                                }
+                            }
+                        });
                     }
                 });
             }
@@ -4687,8 +4956,8 @@ mod tests {
         assert_eq!(default.mode, "balanced");
         assert_eq!((default.tab_minutes, default.profile_minutes), (30, 60));
         assert!(default.enabled());
-        // Hemat preset 5/15, Tanpa tidur mati tapi menit disimpan.
-        assert_eq!(MemorySettings::preset_minutes("saving"), (5, 15));
+        // Hemat preset agresif 2/5, Tanpa tidur mati tapi menit disimpan.
+        assert_eq!(MemorySettings::preset_minutes("saving"), (2, 5));
         assert_eq!(MemorySettings::preset_minutes("balanced"), (30, 60));
         assert!(!memory_settings("off", 5, 15).enabled());
         assert_eq!(memory_settings("off", 5, 15).tab_minutes, 5);
@@ -4699,6 +4968,14 @@ mod tests {
         let foreign_saving = memory_settings("saving", 7, 7);
         assert_eq!(
             (foreign_saving.tab_minutes, foreign_saving.profile_minutes),
+            (2, 5)
+        );
+        // Pengaturan lama pengguna (Hemat 5/15 dari versi
+        // sebelumnya) tetap terbaca apa adanya: 5 dan 15 masih
+        // preset sah, tidak dipaksa turun diam-diam.
+        let legacy_saving = memory_settings("saving", 5, 15);
+        assert_eq!(
+            (legacy_saving.tab_minutes, legacy_saving.profile_minutes),
             (5, 15)
         );
         // Preset pilihan pengguna dipertahankan apa adanya.
@@ -4732,11 +5009,11 @@ mod tests {
             true,
             false
         ));
-        // Hemat: ambang tab 5 mnt.
-        let saving = memory_settings("saving", 5, 15);
+        // Hemat agresif: ambang tab 2 mnt.
+        let saving = memory_settings("saving", 2, 5);
         assert!(!tab_should_sleep(
             &saving,
-            seen + 4 * minute,
+            seen + minute,
             &tab,
             false,
             true,
@@ -4744,7 +5021,7 @@ mod tests {
         ));
         assert!(tab_should_sleep(
             &saving,
-            seen + 5 * minute,
+            seen + 2 * minute,
             &tab,
             false,
             true,
@@ -4866,6 +5143,38 @@ mod tests {
     }
 
     #[test]
+    fn suspend_minimize_eligibility() {
+        let seen = 1_000_000_u64;
+        // Tab biasa dan tab utama boleh dibekukan: suspend
+        // mempertahankan state, resume tanpa reload.
+        let tab = idle_extra_tab(seen);
+        assert!(tab_suspend_eligible(&tab, false));
+        assert!(tab_suspend_eligible(&TabState::main(), false));
+        // Unduhan berjalan tidak dibekukan.
+        assert!(!tab_suspend_eligible(&tab, true));
+        // Otorisasi konektor/MCP belum selesai tidak dibekukan:
+        // token popup maupun rantai login armed + from_main.
+        let mut popup = idle_extra_tab(seen);
+        popup.open_token = Some("rvtoken".to_string());
+        assert!(!tab_suspend_eligible(&popup, false));
+        let mut chain = idle_extra_tab(seen);
+        chain.armed = true;
+        chain.from_main = true;
+        assert!(!tab_suspend_eligible(&chain, false));
+        // Armed saja (Tes IP) bukan otorisasi: boleh beku.
+        let mut armed_only = idle_extra_tab(seen);
+        armed_only.armed = true;
+        assert!(tab_suspend_eligible(&armed_only, false));
+        // Sudah tidur / sedang dibuat: tidak ada yang dibekukan.
+        let mut sleeping = tab.clone();
+        sleeping.sleeping = true;
+        assert!(!tab_suspend_eligible(&sleeping, false));
+        let mut creating = tab.clone();
+        creating.creating = true;
+        assert!(!tab_suspend_eligible(&creating, false));
+    }
+
+    #[test]
     fn profile_sleep_thresholds_and_protection() {
         let minute = 60_000_u64;
         let seen = 1_000_000_u64;
@@ -4887,11 +5196,18 @@ mod tests {
             false,
             false
         ));
-        // Hemat profil 15 mnt; Tanpa tidur tidak pernah.
-        let saving = memory_settings("saving", 5, 15);
+        // Hemat agresif profil 5 mnt; Tanpa tidur tidak pernah.
+        let saving = memory_settings("saving", 2, 5);
+        assert!(!profile_should_sleep(
+            &saving,
+            seen + 4 * minute,
+            &tabs,
+            false,
+            false
+        ));
         assert!(profile_should_sleep(
             &saving,
-            seen + 15 * minute,
+            seen + 5 * minute,
             &tabs,
             false,
             false

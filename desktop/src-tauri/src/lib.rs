@@ -96,6 +96,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -978,7 +979,13 @@ struct SuspendState {
     suspended: HashSet<String>,
 }
 
-struct SuspendStore(Mutex<SuspendState>);
+/// State suspend + generasi event jendela terakhir. Tiap event
+/// Resized/Focused menaikkan generasi dan thread pemeriksanya
+/// hanya menerapkan hasil bila generasinya masih yang terbaru:
+/// thread minimize yang terlambat tidak boleh membekukan webview
+/// di jendela yang sudah di-restore (kartu persetujuan yang
+/// datang lalu tidak tampil sampai pengguna pindah chat).
+struct SuspendStore(Mutex<SuspendState>, AtomicU64);
 
 /// Keputusan murni membekukan satu tab saat minimize. Tidak
 /// pernah: tab sudah tidur (webview-nya tidak ada), sedang
@@ -1123,13 +1130,17 @@ fn resume_webview(_app: &AppHandle, _label: &str) {}
 /// membekukan semua webview profil/tab yang layak + target Low
 /// untuk shell utama; restore me-Resume yang benar-benar beku,
 /// mengembalikan target Normal, dan memasang ulang visibilitas
-/// tab (suspend menyembunyikan webview-nya). Keadaan yang sama
-/// berulang tidak melakukan apa-apa.
-fn apply_minimized_state(app: &AppHandle, minimized: bool) {
+/// tab (suspend menyembunyikan webview-nya), jadi event yang
+/// datang selagi minimize (kartu persetujuan) langsung tampil
+/// tanpa reload/pindah chat. Keadaan yang sama berulang tidak
+/// melakukan apa-apa, kecuali `force_restore` (jendela dapat
+/// fokus lagi): jalur restore tetap dijalankan supaya tidak ada
+/// webview beku/tersembunyi yang tertinggal di jendela terlihat.
+fn apply_minimized_state(app: &AppHandle, minimized: bool, force_restore: bool) {
     {
         let store = app.state::<SuspendStore>();
         let mut state = store.0.lock().expect("kunci suspend");
-        if state.minimized == minimized {
+        if state.minimized == minimized && !(force_restore && !minimized) {
             return;
         }
         state.minimized = minimized;
@@ -4271,7 +4282,10 @@ pub fn run() {
             fs::create_dir_all(&app_data)?;
             app.manage(SupporterStore::load(&app_data));
             app.manage(MemoryStore::load(&app_data));
-            app.manage(SuspendStore(Mutex::new(SuspendState::default())));
+            app.manage(SuspendStore(
+                Mutex::new(SuspendState::default()),
+                AtomicU64::new(0),
+            ));
             app.manage(WebviewLifecycle(Mutex::new(())));
             app.manage(ProfileStore::load(app_data));
             app.manage(ActiveProfile(Mutex::new(None)));
@@ -4286,21 +4300,41 @@ pub fn run() {
             if let Some(window) = app.get_window(MAIN_LABEL) {
                 let handle = app.handle().clone();
                 window.on_window_event(move |event| {
-                    if matches!(
+                    let resized = matches!(
                         event,
                         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
-                    ) {
-                        reposition_profile_webviews(&handle);
+                    );
+                    // Fokus kembali (restore dari taskbar, alt-tab):
+                    // paksa jalur restore supaya webview yang beku/
+                    // tersembunyi tidak tertinggal di jendela
+                    // terlihat dan kartu persetujuan yang datang
+                    // selagi minimize langsung tampil.
+                    let focused = matches!(event, WindowEvent::Focused(true));
+                    if resized || focused {
+                        if resized {
+                            reposition_profile_webviews(&handle);
+                        }
                         // Minimize/restore datang sebagai Resized;
                         // keadaan minimize dicek dari thread
                         // terpisah (getter jendela dari handler UI
                         // bisa deadlock), lalu webview profil/tab
-                        // dibekukan/dicairkan (Windows).
+                        // dibekukan/dicairkan (Windows). Generasi
+                        // event menjaga thread lama yang terlambat
+                        // tidak menerapkan keadaan basi.
+                        let generation = handle
+                            .state::<SuspendStore>()
+                            .1
+                            .fetch_add(1, Ordering::SeqCst)
+                            + 1;
                         let handle = handle.clone();
                         std::thread::spawn(move || {
                             if let Some(window) = handle.get_window(MAIN_LABEL) {
                                 if let Ok(minimized) = window.is_minimized() {
-                                    apply_minimized_state(&handle, minimized);
+                                    let latest =
+                                        handle.state::<SuspendStore>().1.load(Ordering::SeqCst);
+                                    if generation == latest {
+                                        apply_minimized_state(&handle, minimized, focused);
+                                    }
                                 }
                             }
                         });

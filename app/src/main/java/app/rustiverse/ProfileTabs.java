@@ -33,10 +33,16 @@ import java.util.List;
  *   pernah ditidurkan LRU/tekanan memori — perlindungan yang sama
  *   dengan tidur berbasis waktu {@link MemorySaver}, jadi kedua
  *   jalur tidak dobel konflik.
- * - Tab profil lain di-pause saat profilnya tidak tampil, supaya
- *   tidak ada lalu lintas latar yang jalan lewat rute proxy profil
- *   yang sedang aktif (proxy Android process-wide). Alur OAuth yang
- *   sedang jalan tidak dihancurkan hanya karena pindah profil.
+ * - Tab eksternal/otorisasi profil lain di-pause saat profilnya
+ *   tidak tampil, supaya tidak ada lalu lintas latar yang jalan
+ *   lewat rute proxy profil yang sedang aktif (proxy Android
+ *   process-wide). Tab muse.ai tambahan (+) TIDAK di-pause, sama
+ *   seperti tab utama: onPause membekukan JS/websocket halaman,
+ *   jadi event yang datang saat tersembunyi (mis. kartu
+ *   persetujuan Muse) baru ter-render setelah pengguna pindah
+ *   chat/profil. Tab muse cukup disembunyikan (INVISIBLE). Alur
+ *   OAuth yang sedang jalan tidak dihancurkan hanya karena pindah
+ *   profil.
  * - Tekanan memori sistem (releaseIdle pool) menidurkan semua tab
  *   ekstra kecuali tab aktif profil yang tampil dan tab terlindungi
  *   otorisasi/unduhan.
@@ -365,6 +371,18 @@ public final class ProfileTabs {
         tab.live = false;
     }
 
+    /**
+     * Tab ini boleh di-onPause saat tersembunyi/latar? Hanya tab
+     * eksternal/otorisasi (perlindungan rute proxy process-wide).
+     * Tab muse.ai tambahan tidak pernah: halaman Muse yang
+     * di-pause membekukan JS/websocket-nya, event persetujuan yang
+     * datang selagi tersembunyi tidak ter-render sampai pengguna
+     * pindah chat — bug yang dilaporkan pengguna. Keputusan murni.
+     */
+    static boolean pauseWhenHidden(Tab tab) {
+        return !tab.museTab;
+    }
+
     /** Lepas WebView tab dari activity penampil tanpa menghancurkannya. */
     static void detach(Tab tab, Context appContext) {
         if (tab.webView == null) return;
@@ -373,7 +391,7 @@ public final class ProfileTabs {
         if (tab.contextWrapper != null) {
             tab.contextWrapper.setBaseContext(appContext);
         }
-        tab.webView.onPause();
+        if (pauseWhenHidden(tab)) tab.webView.onPause();
     }
 
     // --- Keputusan murni (bisa disimulasikan tanpa perangkat) ---

@@ -350,11 +350,16 @@ public final class WebViewPool {
 
     /**
      * Lepas WebView dari activity penampilnya tanpa menghancurkannya:
-     * cabut dari parent, kembalikan context ke application, jeda JS/timer
-     * bila halaman sudah termuat (hemat baterai), host dikosongkan.
-     * Sejak v1.0 ini HANYA dipakai saat WebActivity dihancurkan
-     * (keluar ke daftar profil); switch akun tidak lagi detach/pause,
-     * WebView tetap bertumpuk di container supaya tidak refresh.
+     * cabut dari parent, kembalikan context ke application, host
+     * dikosongkan. Halaman muse.ai TIDAK di-onPause: pause
+     * membekukan JS/websocket, jadi event yang datang selagi di
+     * daftar profil (mis. kartu persetujuan Muse) baru ter-render
+     * setelah pengguna pindah chat/profil. Yang membatasi umur
+     * latarnya adalah tidur hemat RAM berbasis waktu
+     * ({@link MemorySaver}), bukan pause. Ini HANYA dipakai saat
+     * WebActivity dihancurkan (keluar ke daftar profil); switch
+     * akun tidak detach/pause, WebView tetap bertumpuk di
+     * container supaya tidak refresh.
      */
     public static void detach(Entry entry, Context appContext) {
         if (entry == null) return;
@@ -366,7 +371,6 @@ public final class WebViewPool {
         // untuk tidur hemat RAM.
         entry.lastActiveMs = System.currentTimeMillis();
         entry.contextWrapper.setBaseContext(appContext);
-        if (entry.loaded) entry.webView.onPause();
         CookieManager.getInstance().flush();
     }
 
@@ -609,8 +613,11 @@ public final class WebViewPool {
                 entry.progress = newProgress;
                 if (newProgress >= 100) {
                     entry.loaded = true;
-                    // Preload yang selesai di latar: jeda sampai dibuka.
-                    if (entry.host() == null) view.onPause();
+                    // Preload yang selesai di latar TIDAK di-pause:
+                    // halaman Muse yang beku tidak me-render event
+                    // yang datang (kartu persetujuan) sampai pengguna
+                    // pindah chat. Umur latarnya dibatasi tidur
+                    // hemat RAM berbasis waktu.
                 }
                 Host host = entry.host();
                 if (host != null) host.onProgress(entry, newProgress);

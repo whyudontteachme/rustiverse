@@ -248,6 +248,20 @@ final class MemorySaver {
     }
 
     /**
+     * Profil yang kebal tidur karena sedang dilihat: hanya bila
+     * layar profil benar-benar di depan. Aplikasi di latar, profil
+     * "aktif" di pool menua dari cap waktu pause-nya dan bisa
+     * ditidurkan sesuai ambang — halaman Muse tidak di-onPause
+     * lagi (kartu persetujuan harus tetap ter-render), jadi tidur
+     * berbasis waktu inilah pembatas umur latarnya. Keputusan
+     * murni.
+     */
+    static String effectiveActiveProfileId(String poolActiveProfileId,
+                                           boolean foreground) {
+        return foreground ? poolActiveProfileId : null;
+    }
+
+    /**
      * Satu putaran: segarkan cap waktu profil + tab aktif (yang
      * sedang dilihat tidak pernah menua), lalu tidurkan profil /
      * tab ekstra tidak aktif yang melewati ambang mode terpilih.
@@ -261,7 +275,8 @@ final class MemorySaver {
         if (appContext == null) return;
         Settings settings = load(appContext);
         long now = System.currentTimeMillis();
-        String activeProfileId = WebViewPool.activeProfileId();
+        String activeProfileId = effectiveActiveProfileId(
+                WebViewPool.activeProfileId(), WebActivity.isForeground());
         if (activeProfileId != null) {
             WebViewPool.touchProfile(activeProfileId, now);
             ProfileTabs.touchActiveTab(activeProfileId, now);

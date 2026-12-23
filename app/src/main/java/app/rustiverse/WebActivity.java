@@ -51,6 +51,19 @@ public class WebActivity extends Activity implements WebViewPool.Host {
 
     private static final int FILE_CHOOSER_REQUEST = 1001;
 
+    /**
+     * Layar profil sedang di depan (resume, belum pause).
+     * {@link MemorySaver} memakainya: profil aktif hanya kebal
+     * tidur selagi benar-benar dilihat; di latar ia menua dari
+     * cap waktu pause dan bisa ditidurkan sesuai ambang, lalu
+     * dibangunkan lagi saat resume.
+     */
+    private static volatile boolean foreground;
+
+    static boolean isForeground() {
+        return foreground;
+    }
+
     private Theme theme;
     private String lang;
     private String themeId;
@@ -716,10 +729,14 @@ public class WebActivity extends Activity implements WebViewPool.Host {
      * Callback host profil tersembunyi ditolak lewat isEntryActive
      * (progress/file chooser/download/tab/link eksternal), jadi
      * tidak ada yang menunjuk profil yang salah. Set tab berganti ke
-     * set profil tujuan; tab ekstra profil lama di-pause (bukan
-     * dihancurkan, alur OAuth-nya tidak putus) supaya tidak ada
-     * lalu lintas latar yang jalan lewat rute proxy profil tujuan,
-     * dan dilanjutkan lagi saat kembali ke profil itu.
+     * set profil tujuan; tab eksternal/otorisasi profil lama
+     * di-pause (bukan dihancurkan, alur OAuth-nya tidak putus)
+     * supaya tidak ada lalu lintas latar yang jalan lewat rute
+     * proxy profil tujuan, dan dilanjutkan lagi saat kembali ke
+     * profil itu. Tab muse.ai tambahan tidak di-pause (lihat
+     * {@link ProfileTabs#pauseWhenHidden}): halaman Muse yang beku
+     * tidak me-render kartu persetujuan yang datang selagi profil
+     * lain tampil, cukup INVISIBLE.
      */
     private void switchToProfile(Profiles.Profile p) {
         hideSwitcher();
@@ -729,7 +746,9 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             filePathCallback = null;
         }
         for (ProfileTabs.Tab tab : ProfileTabs.extraTabs(currentProfileId)) {
-            if (tab.webView != null) tab.webView.onPause();
+            if (tab.webView != null && ProfileTabs.pauseWhenHidden(tab)) {
+                tab.webView.onPause();
+            }
         }
         // Profil lama mulai menua untuk tidur hemat RAM dari
         // sekarang; tab otorisasinya tetap terlindungi walau
@@ -1497,22 +1516,27 @@ public class WebActivity extends Activity implements WebViewPool.Host {
 
     @Override
     protected void onPause() {
+        foreground = false;
         MemorySaver.clearListener(memoryListener);
-        // Profil + tab aktif mulai menua dari sekarang; tab aktif
-        // profil aktif tetap tidak pernah ditidurkan sapuan.
+        // Profil + tab aktif mulai menua dari sekarang: di latar ia
+        // tidak lagi kebal tidur hemat RAM (sapuan hanya menyegarkan
+        // cap waktu profil yang benar-benar di depan), jadi halaman
+        // yang tidak di-pause ini tetap dibatasi ambang tidur.
         if (currentProfileId != null) {
             long now = System.currentTimeMillis();
             WebViewPool.touchProfile(currentProfileId, now);
             ProfileTabs.touchProfile(currentProfileId, now);
         }
-        // Jeda semua halaman bertumpuk saat aplikasi ke latar / pemilih
-        // file terbuka; WebView tetap hidup di pool. Ini bukan switch
-        // akun, jadi pause di sini memang disengaja.
-        for (WebViewPool.Entry e : WebViewPool.aliveEntries()) {
-            if (e.host() == this && e.loaded) e.webView.onPause();
-        }
+        // Halaman muse.ai (tab utama + tab muse tambahan) TIDAK
+        // di-onPause saat aplikasi ke latar / pemilih file terbuka:
+        // pause membekukan JS/websocket, jadi kartu persetujuan yang
+        // datang selagi latar baru ter-render setelah pengguna
+        // pindah chat — bug yang dilaporkan. Cukup jendela yang
+        // tersembunyi; event tetap diproses dan tampil apa adanya
+        // saat kembali. Hanya tab eksternal/otorisasi yang di-pause
+        // (rute proxy process-wide, lihat pauseWhenHidden).
         for (ProfileTabs.Tab tab : allLiveTabs()) {
-            tab.webView.onPause();
+            if (ProfileTabs.pauseWhenHidden(tab)) tab.webView.onPause();
         }
         CookieManager.getInstance().flush();
         super.onPause();
@@ -1521,6 +1545,7 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     @Override
     protected void onResume() {
         super.onResume();
+        foreground = true;
         // Bahasa/tema diganti di layar utama saat activity ini di latar:
         // gambar ulang header/switcher/bar tab dengan tampilan baru.
         // Recreate aman untuk sesi dan tab: WebView utama hidup di
@@ -1531,16 +1556,23 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             recreate();
             return;
         }
-        for (WebViewPool.Entry e : WebViewPool.aliveEntries()) {
-            if (e.host() == this) e.webView.onResume();
-        }
-        // Hanya tab profil tampil yang dilanjutkan; tab profil lain
-        // tetap pause supaya tidak jalan lewat rute proxy profil ini.
-        // Bila rute masih diterapkan, showProfile yang melanjutkan.
-        if (profileReady()) {
-            for (ProfileTabs.Tab tab
-                    : ProfileTabs.extraTabs(currentProfileId)) {
-                if (tab.webView != null) tab.webView.onResume();
+        resumeVisibleWebViews();
+        // Profil/tab aktif yang ditidurkan hemat RAM selagi aplikasi
+        // di latar dibangunkan sekarang (URL simpanan dimuat lagi,
+        // kartu persetujuan yang menunggu tampil dari muatan segar),
+        // bukan dibiarkan menunjuk WebView yang sudah dihancurkan.
+        // entry == null / entry profil lama = rute proxy profil
+        // tujuan masih diterapkan; showProfile dari callback-nya
+        // yang menangani (fail-closed proxy tidak boleh dilewati).
+        if (entry != null && entry.profileId.equals(currentProfileId)) {
+            ProfileTabs.Tab active =
+                    ProfileTabs.activeTab(currentProfileId);
+            if (!WebViewPool.isAlive(currentProfileId)
+                    || (active != null && active.sleeping())) {
+                showProfile(currentProfileId,
+                        Profiles.webViewProfileName(currentProfileId));
+            } else {
+                applyTabVisibility();
             }
         }
         MemorySaver.setListener(memoryListener);
@@ -1548,8 +1580,42 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         renderTabBar();
     }
 
+    /**
+     * Lanjutkan semua WebView utama yang hidup (tidak pernah
+     * di-pause lagi, ini pengaman murah) + tab ekstra profil
+     * tampil. Tab eksternal profil lain tetap pause supaya tidak
+     * jalan lewat rute proxy profil ini. Bila rute masih
+     * diterapkan, showProfile yang melanjutkan tabnya.
+     */
+    private void resumeVisibleWebViews() {
+        for (WebViewPool.Entry e : WebViewPool.aliveEntries()) {
+            e.webView.onResume();
+        }
+        if (profileReady()) {
+            for (ProfileTabs.Tab tab
+                    : ProfileTabs.extraTabs(currentProfileId)) {
+                if (tab.webView != null) tab.webView.onResume();
+            }
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // Fokus kembali tanpa lifecycle resume (dialog sistem,
+        // multi-window): pastikan halaman yang tampil hidup dan
+        // visibilitas tab terpasang ulang, supaya event yang datang
+        // selagi tidak fokus (kartu persetujuan) langsung tampil
+        // tanpa pindah chat.
+        if (hasFocus) {
+            resumeVisibleWebViews();
+            applyTabVisibility();
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        foreground = false;
         // Lepas tab ekstra dari layar ini saja; set tab tiap profil
         // tetap hidup di ProfileTabs, masuk lagi tidak reload.
         for (ProfileTabs.Tab tab : allLiveTabs()) {

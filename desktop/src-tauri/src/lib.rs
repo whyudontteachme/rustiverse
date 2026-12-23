@@ -1324,19 +1324,66 @@ fn sync_tab_closed(app: &AppHandle, profile_id: &str, tab: &TabState) {
     }
 }
 
-/// Tampilkan tab aktif satu profil / sembunyikan semua tabnya,
-/// mengikuti profil aktif + mode skill/overlay. Tab aktif
-/// ditampilkan DULU baru yang lain disembunyikan (tanpa frame
-/// kosong). Fokus hanya bila diminta dan tab benar-benar tampil,
-/// supaya kejadian latar (callback profil lain, overlay tutup)
-/// tidak mencuri fokus dari sidebar/modal.
+/// Penempatan satu webview tab. Tab Muse yang tidak sedang
+/// dilihat TIDAK di-`hide`: hide membuat
+/// `document.visibilityState` halaman jadi `hidden`, dan UI
+/// muse.ai menunda render event latar (kartu persetujuan) sampai
+/// profil/chat itu dibuka lagi — mode Never sleep tidak menolong
+/// karena webview-nya hidup tapi tetap hidden. Tab Muse nonaktif
+/// karena itu diparkir di luar jendela dengan controller tetap
+/// visible (ukuran layout utuh, tidak bisa diklik, tidak menutupi
+/// konten), jadi halaman tetap merasa terlihat dan event latar
+/// ter-render apa adanya tanpa membaca isi chat. Tab
+/// eksternal/otorisasi tetap di-hide seperti sebelumnya.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TabPlacement {
+    Content,
+    OffscreenVisible,
+    Hidden,
+}
+
+fn tab_placement(is_shown_tab: bool, keep_visible: bool) -> TabPlacement {
+    if is_shown_tab {
+        TabPlacement::Content
+    } else if keep_visible {
+        TabPlacement::OffscreenVisible
+    } else {
+        TabPlacement::Hidden
+    }
+}
+
+/// Tab ini halaman Muse yang harus tetap merasa terlihat walau
+/// profil/tab lain yang tampil: tab utama, atau tab ekstra yang
+/// sedang di host muse.ai dan belum armed (tab +/Ctrl+T; tab
+/// otorisasi yang balik ke muse.ai armed dan akan tertutup
+/// sendiri, tidak perlu diparkir).
+fn tab_keep_visible(tab: &TabState) -> bool {
+    tab.is_main()
+        || (!tab.armed
+            && tab
+                .url
+                .parse::<tauri::Url>()
+                .is_ok_and(|url| is_muse_host(&url)))
+}
+
+/// Tampilkan tab aktif satu profil di area konten; tab Muse lain
+/// diparkir di luar jendela tapi tetap visible (lihat
+/// `TabPlacement`), tab eksternal disembunyikan. Mengikuti profil
+/// aktif + mode skill/overlay. Tab aktif ditampilkan DULU baru
+/// yang lain diparkir/disembunyikan (tanpa frame kosong). Fokus
+/// hanya bila diminta dan tab benar-benar tampil, supaya kejadian
+/// latar (callback profil lain, overlay tutup) tidak mencuri
+/// fokus dari sidebar/modal.
 fn apply_tab_visibility(app: &AppHandle, profile_id: &str, focus_active: bool) {
-    let (tab_ids, active_tab_id) = {
+    let (tab_rows, active_tab_id) = {
         let tabs_state = app.state::<Tabs>();
         let tabs = tabs_state.0.lock().expect("kunci tab");
         match tabs.get(profile_id) {
             Some(tabs) => (
-                tabs.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+                tabs.tabs
+                    .iter()
+                    .map(|tab| (tab.id, tab_keep_visible(tab)))
+                    .collect::<Vec<_>>(),
                 tabs.active_tab_id,
             ),
             None => return,
@@ -1344,9 +1391,13 @@ fn apply_tab_visibility(app: &AppHandle, profile_id: &str, focus_active: bool) {
     };
     let visible =
         active_id(app).as_deref() == Some(profile_id) && !skill_mode(app) && !overlay_mode(app);
+    let (position, size) = content_rect(app);
+    // Parkir sepenuhnya di kiri jendela: tidak terlihat, tidak
+    // menerima klik, ukuran sama dengan area konten supaya layout
+    // halaman tidak berubah saat kembali ditampilkan.
+    let offscreen = LogicalPosition::new(-(size.width + 200.0), position.y);
     if visible {
         if let Some(webview) = app.get_webview(&tab_label(profile_id, active_tab_id)) {
-            let (position, size) = content_rect(app);
             place_webview(app, &webview, position, size);
             let _ = webview.show();
             if focus_active {
@@ -1354,10 +1405,28 @@ fn apply_tab_visibility(app: &AppHandle, profile_id: &str, focus_active: bool) {
             }
         }
     }
-    for tab_id in tab_ids {
-        if !visible || tab_id != active_tab_id {
-            if let Some(webview) = app.get_webview(&tab_label(profile_id, tab_id)) {
-                let _ = webview.hide();
+    for (tab_id, keep_visible) in tab_rows {
+        let is_shown_tab = visible && tab_id == active_tab_id;
+        if is_shown_tab {
+            continue;
+        }
+        if let Some(webview) = app.get_webview(&tab_label(profile_id, tab_id)) {
+            match tab_placement(is_shown_tab, keep_visible) {
+                TabPlacement::Content => {}
+                TabPlacement::OffscreenVisible => {
+                    place_webview(app, &webview, offscreen, size);
+                    let _ = webview.show();
+                    // Webview terparkir tidak boleh menahan fokus
+                    // keyboard (modal/sidebar shell yang menerima
+                    // ketikan); blur generik, tanpa membaca isi
+                    // halaman.
+                    let _ = webview.eval(
+                        "document.activeElement&&document.activeElement.blur&&document.activeElement.blur()",
+                    );
+                }
+                TabPlacement::Hidden => {
+                    let _ = webview.hide();
+                }
             }
         }
     }
@@ -2222,30 +2291,20 @@ fn content_rect(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     )
 }
 
-/// Samakan posisi/ukuran semua webview tab semua profil dengan
-/// area konten saat ini. Dipanggil saat jendela di-resize supaya
-/// tab aktif (dan yang tersembunyi, agar siap tampil tanpa reload)
-/// mengikuti ukuran jendela.
+/// Pasang ulang penempatan semua webview tab semua profil
+/// mengikuti area konten saat ini. Dipanggil saat jendela
+/// di-resize: tab aktif mengikuti ukuran jendela, tab Muse
+/// nonaktif tetap diparkir di luar jendela dengan ukuran baru
+/// (tetap visible, tidak menutupi konten), tab eksternal tetap
+/// tersembunyi.
 fn reposition_profile_webviews(app: &AppHandle) {
-    let (position, size) = content_rect(app);
-    let labels: Vec<String> = {
+    let profile_ids: Vec<String> = {
         let tabs_state = app.state::<Tabs>();
         let tabs = tabs_state.0.lock().expect("kunci tab");
-        tabs.iter()
-            .flat_map(|(profile_id, profile_tabs)| {
-                profile_tabs
-                    .tabs
-                    .iter()
-                    .map(|tab| tab_label(profile_id, tab.id))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
+        tabs.keys().cloned().collect()
     };
-    for label in labels {
-        if let Some(webview) = app.get_webview(&label) {
-            let _ = webview.set_position(position);
-            let _ = webview.set_size(size);
-        }
+    for profile_id in &profile_ids {
+        apply_tab_visibility(app, profile_id, false);
     }
 }
 
@@ -2798,6 +2857,12 @@ fn ensure_tab_webview(
                 }
             });
         } else if url_changed {
+            // Tab Muse yang navigasi ke host eksternal (atau
+            // sebaliknya) berubah status parkirnya: pasang ulang
+            // penempatan supaya tab eksternal tidak tertinggal
+            // visible di luar jendela dan tab Muse tidak tertinggal
+            // hidden.
+            apply_tab_visibility(&app_load, &profile_load, false);
             emit_tabs_state(&app_load);
         }
     });
@@ -3806,6 +3871,12 @@ fn set_skill_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: bool)
         for profile in store.snapshot() {
             apply_tab_visibility(&app, &profile.id, false);
         }
+        // Tab Muse kini diparkir visible di luar jendela, bukan
+        // di-hide: fokus native harus balik ke shell supaya
+        // ketikan masuk ke katalog/modal, bukan halaman terparkir.
+        if let Some(shell) = app.get_webview(MAIN_LABEL) {
+            let _ = shell.set_focus();
+        }
         emit_tabs_state(&app);
         if let Some(window) = app.get_window(MAIN_LABEL) {
             let _ = window.set_title(skill_window_title(&app));
@@ -3844,6 +3915,9 @@ fn set_overlay_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: boo
     if visible {
         for profile in store.snapshot() {
             apply_tab_visibility(&app, &profile.id, false);
+        }
+        if let Some(shell) = app.get_webview(MAIN_LABEL) {
+            let _ = shell.set_focus();
         }
         emit_tabs_state(&app);
     } else if !skill_mode(&app) {
@@ -5206,6 +5280,30 @@ mod tests {
         let mut creating = tab.clone();
         creating.creating = true;
         assert!(!tab_suspend_eligible(&creating, false));
+    }
+
+    #[test]
+    fn muse_tabs_parked_visible_not_hidden() {
+        // Tab yang sedang dilihat selalu di area konten.
+        assert_eq!(tab_placement(true, true), TabPlacement::Content);
+        assert_eq!(tab_placement(true, false), TabPlacement::Content);
+        // Tab Muse nonaktif diparkir visible di luar jendela,
+        // bukan hide (hide = visibilityState hidden, kartu
+        // persetujuan latar tidak ter-render walau Never sleep).
+        assert_eq!(tab_placement(false, true), TabPlacement::OffscreenVisible);
+        // Tab eksternal nonaktif tetap disembunyikan.
+        assert_eq!(tab_placement(false, false), TabPlacement::Hidden);
+        // Tab utama dan tab muse + yang belum armed dijaga visible.
+        assert!(tab_keep_visible(&TabState::main()));
+        let mut muse_extra = idle_extra_tab(0);
+        muse_extra.url = "https://muse.ai/chat/abc".to_string();
+        muse_extra.armed = false;
+        assert!(tab_keep_visible(&muse_extra));
+        // Tab eksternal dan tab otorisasi armed yang balik ke
+        // muse.ai tidak diparkir.
+        assert!(!tab_keep_visible(&idle_extra_tab(0)));
+        muse_extra.armed = true;
+        assert!(!tab_keep_visible(&muse_extra));
     }
 
     #[test]

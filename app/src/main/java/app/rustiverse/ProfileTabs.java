@@ -40,7 +40,8 @@ import java.util.List;
  *   seperti tab utama: onPause membekukan JS/websocket halaman,
  *   jadi event yang datang saat tersembunyi (mis. kartu
  *   persetujuan Muse) baru ter-render setelah pengguna pindah
- *   chat/profil. Tab muse cukup disembunyikan (INVISIBLE). Alur
+ *   chat/profil. Tab muse diparkir alpha 0 tetap VISIBLE (lihat
+ *   visibilityMode) supaya halaman tidak merasa hidden. Alur
  *   OAuth yang sedang jalan tidak dihancurkan hanya karena pindah
  *   profil.
  * - Tekanan memori sistem (releaseIdle pool) menidurkan semua tab
@@ -381,6 +382,30 @@ public final class ProfileTabs {
      */
     static boolean pauseWhenHidden(Tab tab) {
         return !tab.museTab;
+    }
+
+    /** Cara satu WebView ditampilkan di container bertumpuk. */
+    enum VisibilityMode {
+        /** Tab yang sedang dilihat: tampil normal. */
+        SHOWN,
+        /**
+         * Halaman Muse yang tidak sedang dilihat: tetap VISIBLE
+         * (alpha 0, tidak bisa disentuh/fokus) supaya
+         * document.visibilityState halaman tetap "visible".
+         * INVISIBLE membuat halaman merasa hidden dan UI muse.ai
+         * menunda render event latar (kartu persetujuan) sampai
+         * profil/chat dibuka lagi, walau mode Never sleep.
+         */
+        OFFSCREEN_VISIBLE,
+        /** Tab eksternal/otorisasi: sembunyi seperti sebelumnya. */
+        HIDDEN
+    }
+
+    /** Keputusan murni penempatan WebView di container. */
+    static VisibilityMode visibilityMode(boolean isShown, boolean isMusePage) {
+        if (isShown) return VisibilityMode.SHOWN;
+        return isMusePage ? VisibilityMode.OFFSCREEN_VISIBLE
+                : VisibilityMode.HIDDEN;
     }
 
     /** Lepas WebView tab dari activity penampil tanpa menghancurkannya. */

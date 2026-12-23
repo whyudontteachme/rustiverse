@@ -352,10 +352,11 @@ public class WebActivity extends Activity implements WebViewPool.Host {
      * sudah terpasang TIDAK dicabut dan TIDAK di-pause saat switch —
      * detach + onPause lama membuat muse.ai merasa tab disembunyikan
      * lalu ditampilkan lagi, tampilannya memuat ulang (refresh).
-     * Profil tersembunyi memakai INVISIBLE, bukan GONE: INVISIBLE
-     * mempertahankan ukuran layout persis, jadi kembali ke profil itu
-     * tidak ada resize/relayout; JS/timer/websocket tetap jalan karena
-     * tidak ada onPause. Entry baru (pertama dibuka/preload) ditempel
+     * Profil yang tidak tampil diparkir alpha 0 tapi tetap VISIBLE
+     * (lihat applyTabVisibility): ukuran layout persis, jadi kembali
+     * ke profil itu tidak ada resize/relayout, dan halaman tetap
+     * merasa visible sehingga event latar ter-render; JS/timer/
+     * websocket tetap jalan karena tidak ada onPause. Entry baru (pertama dibuka/preload) ditempel
      * sekali di sini.
      */
     private void attachEntry(WebViewPool.Entry e) {
@@ -372,9 +373,19 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     }
 
     /**
-     * Hanya WebView tab aktif profil yang tampil yang VISIBLE; yang
-     * lain INVISIBLE (ukuran layout utuh, tidak detach, tidak pause
-     * di sini — jeda tab profil lain diatur saat pindah profil).
+     * Hanya WebView tab aktif profil yang tampil yang terlihat
+     * normal. Halaman Muse lain (tab utama profil lain + tab muse
+     * tambahan) tetap VISIBLE dengan alpha 0 dan tidak bisa
+     * disentuh/fokus: INVISIBLE membuat document.visibilityState
+     * halaman jadi "hidden", dan UI muse.ai menunda render event
+     * latar (kartu persetujuan) sampai profil/chat dibuka lagi —
+     * mode Never sleep tidak menolong karena WebView-nya hidup
+     * tapi tetap hidden. Ukuran layout utuh, tidak detach, tidak
+     * pause di sini (jeda tab eksternal profil lain diatur saat
+     * pindah profil). Tab eksternal/otorisasi tetap INVISIBLE.
+     * Batas platform: keluar dari layar ini (detach) atau aplikasi
+     * ke latar tetap membuat jendela hidden; yang diperbaiki di
+     * sini adalah pindah profil/tab selagi layar ini tampil.
      */
     private void applyTabVisibility() {
         if (contentFrame == null) return;
@@ -384,10 +395,48 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             activeView = active == null ? entry.webView : active.webView;
             if (activeView == null) activeView = entry.webView;
         }
+        java.util.Set<View> museViews =
+                java.util.Collections.newSetFromMap(
+                        new java.util.IdentityHashMap<>());
+        for (WebViewPool.Entry e : WebViewPool.aliveEntries()) {
+            museViews.add(e.webView);
+        }
+        for (ProfileTabs.Tab tab : ProfileTabs.allTabs()) {
+            // Tab muse tambahan yang sudah navigasi ke host
+            // eksternal diperlakukan tab eksternal biasa.
+            if (tab.museTab && tab.webView != null
+                    && ProfileTabs.isMuseHost(
+                            ProfileTabs.hostOf(tab.webView.getUrl()))) {
+                museViews.add(tab.webView);
+            }
+        }
         for (int i = 0; i < contentFrame.getChildCount(); i++) {
             View child = contentFrame.getChildAt(i);
-            child.setVisibility(child == activeView
-                    ? View.VISIBLE : View.INVISIBLE);
+            switch (ProfileTabs.visibilityMode(child == activeView,
+                    museViews.contains(child))) {
+                case SHOWN:
+                    child.setVisibility(View.VISIBLE);
+                    child.setAlpha(1f);
+                    child.setClickable(true);
+                    child.setFocusable(true);
+                    child.setImportantForAccessibility(
+                            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                    break;
+                case OFFSCREEN_VISIBLE:
+                    child.setVisibility(View.VISIBLE);
+                    child.setAlpha(0f);
+                    child.setClickable(false);
+                    child.setFocusable(false);
+                    child.setImportantForAccessibility(
+                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                    break;
+                default:
+                    child.setVisibility(View.INVISIBLE);
+                    child.setAlpha(1f);
+                    child.setClickable(false);
+                    child.setFocusable(false);
+                    break;
+            }
         }
         if (activeView != null) activeView.bringToFront();
     }
@@ -725,7 +774,7 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     /**
      * Pindah ke profil lain di tempat: WebView
      * profil lama tetap terpasang bertumpuk di container, tidak
-     * di-detach dan tidak di-pause, hanya disembunyikan (INVISIBLE).
+     * di-detach dan tidak di-pause, hanya diparkir alpha 0 tetap VISIBLE.
      * Callback host profil tersembunyi ditolak lewat isEntryActive
      * (progress/file chooser/download/tab/link eksternal), jadi
      * tidak ada yang menunjuk profil yang salah. Set tab berganti ke
@@ -736,7 +785,7 @@ public class WebActivity extends Activity implements WebViewPool.Host {
      * profil itu. Tab muse.ai tambahan tidak di-pause (lihat
      * {@link ProfileTabs#pauseWhenHidden}): halaman Muse yang beku
      * tidak me-render kartu persetujuan yang datang selagi profil
-     * lain tampil, cukup INVISIBLE.
+     * lain tampil, cukup diparkir alpha 0 tetap VISIBLE.
      */
     private void switchToProfile(Profiles.Profile p) {
         hideSwitcher();
@@ -1232,6 +1281,9 @@ public class WebActivity extends Activity implements WebViewPool.Host {
                     tab.armed = true;
                 }
                 if (tab.profileId.equals(currentProfileId)) renderTabBar();
+                // Host terbaru menentukan tab muse diparkir visible
+                // atau tab eksternal disembunyikan.
+                applyTabVisibility();
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {

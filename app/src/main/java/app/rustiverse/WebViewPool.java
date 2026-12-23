@@ -65,10 +65,10 @@ public final class WebViewPool {
                                   WebChromeClient.FileChooserParams params);
         void openExternal(Intent intent, String failMessage);
         void showToast(String message);
-        /** window.open/target=_blank: tampilkan tab popup di profil ini. */
-        boolean onCreatePopup(Entry entry, Message resultMsg);
+        /** window.open/target=_blank: tampilkan tab baru di profil ini. */
+        boolean onCreateTab(Entry entry, Message resultMsg);
         /** Navigasi main-frame ke host non-muse.ai (link eksternal dari
-         *  chat / redirect login, v1.0): buka di tab popup profil ini,
+         *  chat / redirect login): buka di tab baru profil ini,
          *  halaman Muse di belakang tidak ditimpa. */
         void onOpenExternalLink(Entry entry, String url);
         /** true hanya untuk profil yang sedang tampil:
@@ -123,19 +123,44 @@ public final class WebViewPool {
      */
     static int adaptiveLimit(long totalRamBytes, int memoryClassMb,
                              boolean lowRamDevice, int profileCount) {
-        final long gb = 1024L * 1024L * 1024L;
-        int cap;
-        if (lowRamDevice || totalRamBytes < 4 * gb || memoryClassMb < 256) {
-            cap = 3;
-        } else if (totalRamBytes >= 8 * gb && memoryClassMb >= 512) {
-            cap = 8;
-        } else if (totalRamBytes >= 6 * gb && memoryClassMb >= 384) {
-            cap = 6;
-        } else {
-            cap = 5;
-        }
+        int cap = ramCap(totalRamBytes, memoryClassMb, lowRamDevice);
         if (profileCount > 0) cap = Math.min(cap, profileCount);
         return Math.max(1, Math.min(MAX_ALIVE_CAP, cap));
+    }
+
+    /** Plafon kelas RAM saja, tanpa jumlah profil. */
+    private static int ramCap(long totalRamBytes, int memoryClassMb,
+                              boolean lowRamDevice) {
+        final long gb = 1024L * 1024L * 1024L;
+        if (lowRamDevice || totalRamBytes < 4 * gb || memoryClassMb < 256) {
+            return 3;
+        } else if (totalRamBytes >= 8 * gb && memoryClassMb >= 512) {
+            return 8;
+        } else if (totalRamBytes >= 6 * gb && memoryClassMb >= 384) {
+            return 6;
+        }
+        return 5;
+    }
+
+    /**
+     * Batas global WebView tab ekstra yang hidup (di atas pool utama):
+     * HP kentang 2, kelas menengah 3, RAM besar 4-5. Tab di atas batas
+     * ditidurkan LRU oleh {@link ProfileTabs} (URL disimpan, dimuat
+     * lagi saat tab diaktifkan), jadi set tab per profil tetap utuh
+     * tanpa menahan semua WebView-nya di RAM.
+     */
+    static int extraTabLiveLimit(Context context) {
+        ActivityManager am = (ActivityManager)
+                context.getSystemService(Context.ACTIVITY_SERVICE);
+        if (am == null) return 2;
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+        am.getMemoryInfo(info);
+        int cap = ramCap(info.totalMem, am.getMemoryClass(),
+                am.isLowRamDevice());
+        if (cap <= 3) return 2;
+        if (cap == 5) return 3;
+        if (cap == 6) return 4;
+        return 5;
     }
 
     /** Batas hidup untuk perangkat + jumlah profil saat ini. */
@@ -275,6 +300,9 @@ public final class WebViewPool {
      * tersimpan ikut dibuang, tidak ada yang dipulihkan.
      */
     public static void destroy(String profileId) {
+        // Tab ekstra profil ini ikut dibersihkan, dari mana pun
+        // penghapusan profil dipicu.
+        ProfileTabs.destroyProfile(profileId);
         LAST_SAFE_URL.remove(profileId);
         Entry entry = POOL.remove(profileId);
         if (entry != null) destroyEntry(entry, false);
@@ -288,14 +316,22 @@ public final class WebViewPool {
 
     /** Lepas semua WebView yang sedang tidak tampil (tekanan memori). */
     public static void releaseIdle() {
+        String activeProfileId = null;
         Iterator<Map.Entry<String, Entry>> it = POOL.entrySet().iterator();
         while (it.hasNext()) {
             Entry entry = it.next().getValue();
-            if (!entry.active) {
+            if (entry.active) {
+                activeProfileId = entry.profileId;
+            } else {
                 it.remove();
                 destroyEntry(entry, true);
             }
         }
+        // Tab ekstra ikut ditidurkan kecuali tab aktif profil tampil;
+        // set tabnya dipertahankan, URL-nya dimuat lagi saat dibuka.
+        ProfileTabs.sleepIdle(activeProfileId,
+                activeProfileId == null ? ProfileTabs.MAIN_TAB_ID
+                        : ProfileTabs.activeTabId(activeProfileId));
     }
 
     private static void trimToLimit(String keepProfileId, int limit) {
@@ -353,8 +389,8 @@ public final class WebViewPool {
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        // Tab popup di dalam profil untuk connect connector/MCP:
-        // window.open ditangani host sebagai overlay, bukan dibuang.
+        // Tab di dalam profil untuk connect connector/MCP:
+        // window.open ditangani host sebagai tab baru, bukan dibuang.
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSafeBrowsingEnabled(true);
@@ -395,7 +431,7 @@ public final class WebViewPool {
                 if ((url.startsWith("http://") || url.startsWith("https://"))
                         && !isMuseHost(Uri.parse(url).getHost())) {
                     // Link eksternal main-frame tidak menimpa halaman
-                    // Muse: dialihkan ke tab popup profil yang sama.
+                    // Muse: dialihkan ke tab profil yang sama.
                     // Dari profil tersembunyi/latar ditelan.
                     Host host = entry.host();
                     if (host != null && host.isEntryActive(entry)) {
@@ -460,7 +496,7 @@ public final class WebViewPool {
             public boolean onCreateWindow(WebView view, boolean isDialog,
                                           boolean isUserGesture, Message resultMsg) {
                 Host host = entry.host();
-                return host != null && host.onCreatePopup(entry, resultMsg);
+                return host != null && host.onCreateTab(entry, resultMsg);
             }
 
             @Override
@@ -509,14 +545,14 @@ public final class WebViewPool {
     }
 
     /**
-     * Handler link bersama halaman utama + tab popup.
+     * Handler link bersama halaman utama + tab.
      *
      * Bukti tes membuka Ruang Muse memicu toast "Tidak ada
      * aplikasi untuk membuka link ini" — muse.ai mencoba membuka
      * skema aplikasi native (intent:// / muse://) dan link itu diblokir
      * mentah-mentah, ruang webnya tidak pernah jalan. Sekarang:
      * - intent:// dengan S.browser_fallback_url http(s): fallback web
-     *   dimuat di WebView yang sama (profil/popup pemilik link).
+     *   dimuat di WebView yang sama (profil/tab pemilik link).
      * - skema/paket aplikasi Muse native: ditelan diam-diam, tidak
      *   membuka aplikasi eksternal (sesinya beda) dan tanpa toast.
      * - skema eksternal sah lain (tel:, mailto:, sms:, whatsapp:, dll)
@@ -533,9 +569,9 @@ public final class WebViewPool {
 
     /**
      * @param entry entry halaman utama pemilik link, atau null bila
-     *              link berasal dari tab popup. Fallback web intent://
+     *              link berasal dari tab. Fallback web intent://
      *              ke host non-muse.ai dari halaman utama dialihkan ke
-     *              tab popup, bukan dimuat menimpa chat.
+     *              tab, bukan dimuat menimpa chat.
      */
     static boolean handleUrl(WebView view, String url, Host host, boolean foreground,
                              Entry entry) {

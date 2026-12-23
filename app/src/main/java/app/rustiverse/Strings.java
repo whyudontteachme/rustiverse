@@ -259,7 +259,7 @@ final class Strings {
                 "Bahasa: Indonesia");
         put("logo_cd", "Rustiverse logo", "Logo Rustiverse");
 
-        // --- WebActivity: header, switcher, tab popup ---
+        // --- WebActivity: header, switcher, tab per profil ---
         put("default_profile_name", "Profile", "Profil");
         put("back_profiles", "‹ Profiles", "‹ Profil");
         put("reload", "Reload", "Muat Ulang");
@@ -268,8 +268,20 @@ final class Strings {
                         + "profile's login session can mix with other profiles.",
                 "WebView perangkat ini tidak mendukung profil terpisah, "
                         + "jadi sesi login profil ini bisa tercampur dengan profil lain.");
-        put("popup_tab", "POPUP TAB  ", "TAB POPUP  ");
-        put("popup_close", "✕ Close", "✕ Tutup");
+        put("tab_blank", "New tab", "Tab baru");
+        put("tab_main_cd", "Main muse.ai tab", "Tab utama muse.ai");
+        put("tab_cd", "Tab %1$s", "Tab %1$s");
+        put("tab_sleeping_cd",
+                "Tab %1$s, sleeping — tap to reload it",
+                "Tab %1$s, tidur — ketuk untuk memuatnya lagi");
+        put("tab_close_cd", "Close tab %1$s", "Tutup tab %1$s");
+        put("tab_new_cd", "New muse.ai tab", "Tab muse.ai baru");
+        put("tab_limit_full",
+                "5-tab limit for this profile — close a tab first.",
+                "Batas 5 tab untuk profil ini — tutup satu tab dulu.");
+        put("tab_closed_limit",
+                "Tab %1$s closed — 5-tab limit for this profile.",
+                "Tab %1$s ditutup — batas 5 tab untuk profil ini.");
         put("switcher_cd",
                 "Switch account. Active profile %1$s, tap to choose another profile",
                 "Ganti akun. Profil aktif %1$s, ketuk untuk memilih profil lain");

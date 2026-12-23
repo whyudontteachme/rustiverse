@@ -24,6 +24,7 @@ import android.text.TextWatcher;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -44,8 +45,8 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     public static final String EXTRA_PROFILE_ID = "profile_id";
     public static final String EXTRA_PROFILE_NAME = "profile_name";
     public static final String EXTRA_WEBVIEW_PROFILE = "webview_profile";
-    /** URL yang dibuka sebagai tab popup profil ini setelah rute proxy
-     *  diterapkan. */
+    /** URL yang dibuka sebagai tab ekstra profil ini setelah rute proxy
+     *  diterapkan (mis. Test IP dari dialog rute). */
     public static final String EXTRA_OPEN_POPUP_URL = "open_popup_url";
 
     private static final int FILE_CHOOSER_REQUEST = 1001;
@@ -75,24 +76,12 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     private int switcherMaxListHeight;
     private EditText switcherSearch;
     private String switcherQuery = "";
-    // Tab popup di dalam profil: overlay di atas halaman Muse,
-    // WebView anak dengan profil AndroidX yang sama (sesi/cookie sama),
-    // tidak ikut pool keep-alive dan dihancurkan saat ditutup. Popup
-    // terikat ke profil pemiliknya: pindah akun menyembunyikannya (bukan
-    // menghancurkan, supaya alur OAuth tidak putus), dan ia tampil lagi
-    // saat kembali ke profil itu. Hanya satu popup yang dipertahankan.
-    private FrameLayout popupOverlay;
-    private WebView popupWebView;
-    private TextView popupDomain;
-    private String popupProfileId;
-    private boolean popupArmed; // sudah mengunjungi host selain muse.ai
-    private boolean popupFromMain; // dibuka dari link eksternal main-frame
-    private WebViewPool.Entry popupOwnerEntry; // profil pemilik popup
-    // Pelacak unduhan popup: apakah halamannya sudah selesai
-    // dimuat. Link unduhan dari chat dialihkan ke popup dulu; bila
-    // popup itu langsung mengunduh sebelum halamannya termuat,
-    // popup kosongnya ditutup setelah unduhan ter-enqueue/tersimpan.
-    private boolean popupPageFinished;
+    // Bar tab per profil di bawah header: chip tab utama muse.ai
+    // (tidak bisa ditutup) + chip tab ekstra (label domain + ✕) +
+    // tombol +. Set tab tiap profil hidup di ProfileTabs; header dan
+    // switcher tetap bisa dipakai saat tab ekstra aktif.
+    private HorizontalScrollView tabScroll;
+    private LinearLayout tabRow;
     private ValueCallback<Uri[]> filePathCallback;
 
     @Override
@@ -188,12 +177,12 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         Button reload = new Button(this);
         reload.setText(Strings.t(this, "reload"));
         styleBarButton(reload);
-        reload.setOnClickListener(v -> {
-            if (popupVisible()) popupWebView.reload();
-            else if (entry != null) entry.webView.reload();
-        });
+        reload.setOnClickListener(v -> reloadActiveTab());
         bar.addView(reload);
         root.addView(bar);
+
+        // Bar tab ringkas geser menyamping, tepat di bawah header.
+        buildTabBar(root);
 
         if (!MainActivity.multiProfileSupported()) {
             TextView warn = new TextView(this);
@@ -222,51 +211,15 @@ public class WebActivity extends Activity implements WebViewPool.Host {
 
         // WebView profil diambil setelah rute proxy diterapkan; lihat
         // akhir onCreate (setelah setContentView, karena callback
-        // penerapan bisa sinkron dan popup overlay harus sudah ada).
-
-        // Overlay tab popup: bar tutup + WebView anak, awalnya sembunyi.
-        popupOverlay = new FrameLayout(this);
-        LinearLayout popupRoot = new LinearLayout(this);
-        popupRoot.setOrientation(LinearLayout.VERTICAL);
-        popupRoot.setBackgroundColor(theme.bgDeep);
-        LinearLayout popupBar = new LinearLayout(this);
-        popupBar.setOrientation(LinearLayout.HORIZONTAL);
-        popupBar.setGravity(Gravity.CENTER_VERTICAL);
-        popupBar.setPadding(dp(12), dp(4), dp(8), dp(4));
-        TextView popupLabel = new TextView(this);
-        popupLabel.setText(Strings.t(this, "popup_tab"));
-        popupLabel.setTextColor(theme.low);
-        popupLabel.setTextSize(11);
-        popupLabel.setTypeface(theme.labelTypeface());
-        popupBar.addView(popupLabel);
-        popupDomain = new TextView(this);
-        popupDomain.setTextColor(theme.headerText);
-        popupDomain.setTextSize(15);
-        popupDomain.setTypeface(Typeface.DEFAULT_BOLD);
-        popupDomain.setSingleLine(true);
-        popupDomain.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        popupBar.addView(popupDomain, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button popupClose = new Button(this);
-        popupClose.setText(Strings.t(this, "popup_close"));
-        styleBarButton(popupClose);
-        popupClose.setOnClickListener(v -> closePopup());
-        popupBar.addView(popupClose);
-        popupRoot.addView(popupBar);
-        popupOverlay.addView(popupRoot, new android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        popupOverlay.setVisibility(View.GONE);
+        // penerapan bisa sinkron dan bar tab harus sudah ada).
 
         buildSwitcherOverlay();
 
         FrameLayout frame = new FrameLayout(this);
         frame.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        frame.addView(popupOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        // Switcher paling atas: bisa dibuka di atas halaman profil;
-        // popup yang sedang tampil menutupi header, jadi switcher tidak
-        // bisa dibuka di tengah alur OAuth popup.
+        // Switcher paling atas: bisa dibuka di atas halaman profil
+        // maupun tab ekstra aktif; header tidak pernah terkunci tab.
         frame.addView(switcherOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
@@ -292,21 +245,37 @@ public class WebActivity extends Activity implements WebViewPool.Host {
 
     /**
      * Tampilkan profil yang rutenya sudah diterapkan: ambil WebView
-     * keep-alive-nya dari pool, pasang bertumpuk, segarkan header, dan
-     * buka popup tujuan bila diminta (Test IP, v1.0).
+     * keep-alive-nya dari pool, pasang bertumpuk beserta set tabnya,
+     * segarkan header/bar tab, terapkan callback yang tertunda selama
+     * profil ini tidak tampil, dan buka tab tujuan bila diminta
+     * (Test IP).
      */
     private void showProfile(String profileId, String webViewProfile) {
         entry = WebViewPool.obtain(this, profileId, webViewProfile, this);
         attachEntry(entry);
+        attachProfileTabs(profileId);
         updateHeader();
-        if (popupWebView != null && profileId.equals(popupProfileId)) {
-            popupOverlay.setVisibility(View.VISIBLE);
+        // Tab aktif profil ini yang sempat ditidurkan (batas RAM /
+        // tekanan memori) dibangunkan: URL simpannya dimuat lagi.
+        ProfileTabs.Tab active = ProfileTabs.activeTab(profileId);
+        if (active != null && active.sleeping()) wakeTab(active);
+        applyTabVisibility();
+        ProfileTabs.enforceLiveCap(WebViewPool.extraTabLiveLimit(this),
+                profileId, ProfileTabs.activeTabId(profileId),
+                ProfileTabs.MAIN_TAB_ID);
+        renderTabBar();
+        updateProgressForActiveTab();
+        ProfileTabs.TabSet set = ProfileTabs.peekSet(profileId);
+        if (set != null && set.pendingMainUrl != null) {
+            String pending = set.pendingMainUrl;
+            set.pendingMainUrl = null;
+            entry.webView.loadUrl(pending);
         }
-        String popupUrl = getIntent().getStringExtra(EXTRA_OPEN_POPUP_URL);
-        if (popupUrl != null) {
+        String tabUrl = getIntent().getStringExtra(EXTRA_OPEN_POPUP_URL);
+        if (tabUrl != null) {
             // Sekali saja: recreate (tema/bahasa) tidak membuka ulang.
             getIntent().removeExtra(EXTRA_OPEN_POPUP_URL);
-            openPopupUrl(popupUrl);
+            openUrlTab(entry, tabUrl, true, ProfileTabs.MAIN_TAB_ID);
         }
     }
 
@@ -343,22 +312,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
                 .show(), this);
     }
 
-    /**
-     * Buka URL sebagai tab popup profil aktif: mekanisme popup
-     * yang sama dengan link eksternal — profil WebView sama (sesi sama),
-     * chat di belakang utuh, rute proxy profil ini sudah diterapkan
-     * sebelum popup dimuat.
-     */
-    private void openPopupUrl(String url) {
-        if (entry == null) return;
-        WebView popup = createPopupWebView(entry, true);
-        String host = Uri.parse(url).getHost();
-        popupArmed = !WebViewPool.isMuseHost(host);
-        popupPageFinished = false;
-        if (host != null) popupDomain.setText(host);
-        popup.loadUrl(url);
-    }
-
     // --- Switcher akun di dalam profil ---
 
     private void updateHeader() {
@@ -390,16 +343,59 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             contentFrame.addView(e.webView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        // Visibilitas semua anak container (tab utama profil-profil +
+        // tab ekstra) diatur applyTabVisibility mengikuti tab aktif
+        // profil yang tampil.
+        applyTabVisibility();
+    }
+
+    /**
+     * Hanya WebView tab aktif profil yang tampil yang VISIBLE; yang
+     * lain INVISIBLE (ukuran layout utuh, tidak detach, tidak pause
+     * di sini — jeda tab profil lain diatur saat pindah profil).
+     */
+    private void applyTabVisibility() {
+        if (contentFrame == null) return;
+        View activeView = null;
+        if (entry != null && entry.profileId.equals(currentProfileId)) {
+            ProfileTabs.Tab active = ProfileTabs.activeTab(currentProfileId);
+            activeView = active == null ? entry.webView : active.webView;
+            if (activeView == null) activeView = entry.webView;
+        }
         for (int i = 0; i < contentFrame.getChildCount(); i++) {
             View child = contentFrame.getChildAt(i);
-            child.setVisibility(child == e.webView ? View.VISIBLE : View.INVISIBLE);
+            child.setVisibility(child == activeView
+                    ? View.VISIBLE : View.INVISIBLE);
         }
-        e.webView.bringToFront();
-        if (e.loaded) {
+        if (activeView != null) activeView.bringToFront();
+    }
+
+    private void updateProgressForActiveTab() {
+        if (progressBar == null || entry == null) return;
+        ProfileTabs.Tab active = ProfileTabs.activeTab(currentProfileId);
+        if (active != null) {
+            progressBar.setProgress(active.progress);
+            progressBar.setVisibility(active.progress >= 100
+                    || active.pageFinished ? View.GONE : View.VISIBLE);
+        } else if (entry.loaded) {
             progressBar.setVisibility(View.GONE);
         } else {
-            progressBar.setProgress(e.progress);
+            progressBar.setProgress(entry.progress);
             progressBar.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void reloadActiveTab() {
+        if (entry == null || !entry.profileId.equals(currentProfileId)) return;
+        ProfileTabs.Tab active = ProfileTabs.activeTab(currentProfileId);
+        if (active == null) {
+            entry.webView.reload();
+        } else if (active.webView != null) {
+            active.webView.reload();
+        } else {
+            wakeTab(active);
+            applyTabVisibility();
+            renderTabBar();
         }
     }
 
@@ -698,11 +694,12 @@ public class WebActivity extends Activity implements WebViewPool.Host {
      * profil lama tetap terpasang bertumpuk di container, tidak
      * di-detach dan tidak di-pause, hanya disembunyikan (INVISIBLE).
      * Callback host profil tersembunyi ditolak lewat isEntryActive
-     * (progress/file chooser/download/popup/link eksternal), jadi
-     * tidak ada yang menunjuk profil yang salah. Popup milik profil
-     * lama disembunyikan tanpa dijeda dan tanpa dihancurkan: alur
-     * OAuth-nya lanjut saat kembali ke profil itu, dan callback tidak
-     * bisa mendarat di profil yang salah.
+     * (progress/file chooser/download/tab/link eksternal), jadi
+     * tidak ada yang menunjuk profil yang salah. Set tab berganti ke
+     * set profil tujuan; tab ekstra profil lama di-pause (bukan
+     * dihancurkan, alur OAuth-nya tidak putus) supaya tidak ada
+     * lalu lintas latar yang jalan lewat rute proxy profil tujuan,
+     * dan dilanjutkan lagi saat kembali ke profil itu.
      */
     private void switchToProfile(Profiles.Profile p) {
         hideSwitcher();
@@ -711,8 +708,8 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;
         }
-        if (popupWebView != null) {
-            popupOverlay.setVisibility(View.GONE);
+        for (ProfileTabs.Tab tab : ProfileTabs.extraTabs(currentProfileId)) {
+            if (tab.webView != null) tab.webView.onPause();
         }
         currentProfileId = p.id;
         currentProfileName = p.name;
@@ -721,12 +718,11 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         getIntent().putExtra(EXTRA_PROFILE_NAME, p.name);
         getIntent().putExtra(EXTRA_WEBVIEW_PROFILE, p.webViewProfileName());
         updateHeader();
+        renderTabBar();
         // Rute proxy profil tujuan diterapkan DULU;
         // profil lama tetap tampil sampai rute baru berlaku, jadi tidak
-        // ada halaman yang memuat lewat rute yang salah. Popup yang
-        // tadi ditinggalkan di profil tujuan tampil lagi setelahnya
-        // (tidak pernah dijeda, jadi tidak perlu onResume) — di
-        // showProfile.
+        // ada halaman yang memuat lewat rute yang salah. Set tab
+        // profil tujuan dipasang + dilanjutkan di showProfile.
         final int token = ++routeToken;
         Proxy.applyForProfile(this, p.id, result -> {
             if (token != routeToken || isFinishing() || isDestroyed()) return;
@@ -739,63 +735,353 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         });
     }
 
-    private boolean popupVisible() {
-        return popupWebView != null && popupOverlay != null
-                && popupOverlay.getVisibility() == View.VISIBLE;
+    // --- Tab per profil ---
+
+    /** Bar tab di bawah header: geser menyamping, chip ringkas. */
+    private void buildTabBar(LinearLayout root) {
+        tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setBackgroundColor(theme.bgDeep);
+        tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setGravity(Gravity.CENTER_VERTICAL);
+        tabRow.setPadding(dp(8), dp(4), dp(8), dp(6));
+        tabScroll.addView(tabRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(tabScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        renderTabBar();
+    }
+
+    /**
+     * Gambar ulang chip tab profil yang tampil: tab utama muse.ai
+     * tanpa ✕, tab ekstra label domain + ✕, tombol + di ujung.
+     * Aktif = chip accent penuh + teks tebal; tidur = chip redup.
+     */
+    private void renderTabBar() {
+        if (tabRow == null) return;
+        tabRow.removeAllViews();
+        long activeId = ProfileTabs.activeTabId(currentProfileId);
+        View activeChip = tabChip("muse.ai", activeId == ProfileTabs.MAIN_TAB_ID,
+                false, Strings.t(this, "tab_main_cd"),
+                v -> activateTab(ProfileTabs.MAIN_TAB_ID), null, null);
+        tabRow.addView(activeChip);
+        for (ProfileTabs.Tab tab : ProfileTabs.extraTabs(currentProfileId)) {
+            String label = tab.domain != null ? tab.domain
+                    : Strings.t(this, "tab_blank");
+            View chip = tabChip(label, tab.id == activeId, tab.sleeping(),
+                    Strings.f(this, tab.sleeping()
+                            ? "tab_sleeping_cd" : "tab_cd", label),
+                    v -> activateTab(tab.id),
+                    Strings.f(this, "tab_close_cd", label),
+                    v -> closeTab(tab));
+            if (tab.id == activeId) activeChip = chip;
+            tabRow.addView(chip);
+        }
+        TextView plus = new TextView(this);
+        plus.setText("+");
+        plus.setTextColor(theme.headerAccent);
+        plus.setTextSize(20);
+        plus.setTypeface(Typeface.DEFAULT_BOLD);
+        plus.setGravity(Gravity.CENTER);
+        plus.setContentDescription(Strings.t(this, "tab_new_cd"));
+        plus.setOnClickListener(v -> openPlusTab());
+        LinearLayout.LayoutParams plusParams = new LinearLayout.LayoutParams(
+                dp(44), dp(38));
+        plusParams.leftMargin = dp(2);
+        tabRow.addView(plus, plusParams);
+        // Chip aktif digeser masuk layar (tab baru di ujung kanan).
+        final View target = activeChip;
+        tabScroll.post(() -> {
+            int x = target.getLeft() - dp(8);
+            if (x < tabScroll.getScrollX()
+                    || target.getRight() > tabScroll.getScrollX()
+                            + tabScroll.getWidth()) {
+                tabScroll.smoothScrollTo(Math.max(0, x), 0);
+            }
+        });
+    }
+
+    private View tabChip(String label, boolean active, boolean sleeping,
+                         String contentDescription,
+                         View.OnClickListener onClick,
+                         String closeDescription,
+                         View.OnClickListener onClose) {
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(dp(12), 0, onClose == null ? dp(12) : dp(2), 0);
+        chip.setAlpha(sleeping && !active ? 0.55f : 1f);
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setColor(active ? theme.accent : theme.surface);
+        bg.setCornerRadius(dp(theme.scaledRadius(10)));
+        if (!active) {
+            bg.setStroke(Math.max(1, dp(1)), theme.border);
+        }
+        chip.setBackground(bg);
+        chip.setContentDescription(contentDescription);
+        chip.setOnClickListener(onClick);
+
+        TextView text = new TextView(this);
+        text.setText(label);
+        text.setTextColor(active ? theme.accentInk : theme.text);
+        text.setTextSize(14);
+        if (active) text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setSingleLine(true);
+        text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        text.setMaxWidth(dp(140));
+        chip.addView(text);
+
+        if (onClose != null) {
+            TextView close = new TextView(this);
+            close.setText("✕");
+            close.setTextColor(active ? theme.accentInk : theme.muted);
+            close.setTextSize(14);
+            close.setGravity(Gravity.CENTER);
+            close.setContentDescription(closeDescription);
+            close.setOnClickListener(onClose);
+            chip.addView(close, new LinearLayout.LayoutParams(dp(36), dp(38)));
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        params.rightMargin = dp(6);
+        chip.setLayoutParams(params);
+        return chip;
+    }
+
+    /** true bila rute profil tampil sudah diterapkan & entry-nya cocok. */
+    private boolean profileReady() {
+        return entry != null && entry.profileId.equals(currentProfileId);
+    }
+
+    /** Tab ini tab aktif profil yang sedang tampil. */
+    private boolean isTabForeground(ProfileTabs.Tab tab) {
+        return profileReady() && tab.profileId.equals(currentProfileId)
+                && ProfileTabs.activeTabId(currentProfileId) == tab.id;
+    }
+
+    /**
+     * Aktifkan tab profil tampil. Tab tidur dibangunkan (URL simpanan
+     * dimuat lagi); kelebihan WebView hidup ditidurkan LRU.
+     */
+    private void activateTab(long tabId) {
+        activateTab(tabId, ProfileTabs.MAIN_TAB_ID);
+    }
+
+    private void activateTab(long tabId, long protectedTabId) {
+        if (!profileReady()) return; // rute proxy masih diterapkan
+        ProfileTabs.setActive(currentProfileId, tabId);
+        ProfileTabs.Tab tab = ProfileTabs.activeTab(currentProfileId);
+        if (tab != null && tab.sleeping()) wakeTab(tab);
+        applyTabVisibility();
+        renderTabBar();
+        updateProgressForActiveTab();
+        // Tab pembuka dilindungi dari tidur LRU supaya opener-nya
+        // tidak mati sesaat setelah membuka tab baru.
+        ProfileTabs.enforceLiveCap(WebViewPool.extraTabLiveLimit(this),
+                currentProfileId, tabId, protectedTabId);
+        renderTabBar(); // chip yang baru ditidurkan jadi redup
+    }
+
+    /**
+     * Tutup tab ekstra. Bila tab aktif yang ditutup, tetangganya
+     * diaktifkan (dibangunkan bila tidur); menutup tab non-aktif
+     * tidak mengubah tab aktif.
+     */
+    private void closeTab(ProfileTabs.Tab tab) {
+        closeTab(tab, true);
+    }
+
+    /**
+     * @param activateNeighbor false bila pemanggil langsung
+     *        mengaktifkan tab lain (callback): tetangga tidur tidak
+     *        dibangunkan sia-sia sesaat sebelum ditinggalkan lagi.
+     */
+    private void closeTab(ProfileTabs.Tab tab, boolean activateNeighbor) {
+        boolean wasActive = ProfileTabs.activeTabId(tab.profileId) == tab.id;
+        long neighbor = wasActive ? ProfileTabs.neighborAfterClose(
+                ProfileTabs.extraTabs(tab.profileId), tab.id)
+                : ProfileTabs.MAIN_TAB_ID;
+        ProfileTabs.removeTab(tab);
+        if (!tab.profileId.equals(currentProfileId)) {
+            // Set profil lain: tetangga jadi aktif di set-nya, baru
+            // dibangunkan saat profil itu tampil lagi.
+            if (wasActive) ProfileTabs.setActive(tab.profileId, neighbor);
+            return;
+        }
+        if (wasActive && profileReady() && activateNeighbor) {
+            activateTab(neighbor);
+        } else {
+            if (wasActive) {
+                ProfileTabs.setActive(currentProfileId, neighbor);
+            }
+            applyTabVisibility();
+            renderTabBar();
+            updateProgressForActiveTab();
+        }
+    }
+
+    /**
+     * Pastikan ada ruang tab baru di profil ini: di atas batas
+     * {@link ProfileTabs#MAX_TABS_PER_PROFILE}, tab ekstra non-aktif
+     * tertua ditutup (toast bawaan Android memberi tahu). Tab aktif
+     * dan tab pembuka tidak pernah jadi korban.
+     */
+    private void ensureTabCapacity(String profileId, long protectedTabId) {
+        ProfileTabs.TabSet set = ProfileTabs.setFor(profileId);
+        while (set.totalTabs() >= ProfileTabs.MAX_TABS_PER_PROFILE) {
+            ProfileTabs.Tab victim = ProfileTabs.chooseCapVictim(
+                    set.extra, set.activeTabId, protectedTabId);
+            if (victim == null) return;
+            String label = victim.domain != null ? victim.domain
+                    : Strings.t(this, "tab_blank");
+            ProfileTabs.removeTab(victim);
+            Toast.makeText(this,
+                    Strings.f(this, "tab_closed_limit", label),
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Pasang WebView tab ekstra hidup profil ini ke container. */
+    private void attachProfileTabs(String profileId) {
+        for (ProfileTabs.Tab tab : ProfileTabs.extraTabs(profileId)) {
+            if (tab.webView == null) continue;
+            if (tab.contextWrapper != null) {
+                tab.contextWrapper.setBaseContext(this);
+            }
+            if (tab.webView.getParent() != contentFrame) {
+                ViewGroup parent = (ViewGroup) tab.webView.getParent();
+                if (parent != null) parent.removeView(tab.webView);
+                contentFrame.addView(tab.webView, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            // Tab profil ini dilanjutkan lagi setelah sempat di-pause
+            // saat profil lain tampil.
+            tab.webView.onResume();
+        }
+    }
+
+    /** Bangunkan tab tidur: WebView baru, URL simpanan dimuat lagi. */
+    private void wakeTab(ProfileTabs.Tab tab) {
+        createTabWebView(tab);
+        tab.pageFinished = false;
+        tab.progress = 0;
+        String url = tab.savedUrl != null ? tab.savedUrl
+                : tab.museTab ? ProfileTabs.HOME_URL : "about:blank";
+        tab.webView.loadUrl(url);
     }
 
     /**
      * window.open/target=_blank dari halaman Muse (mis. connect
-     * connector/MCP): buat WebView anak berprofil sama sebagai tab popup
-     * overlay. Halaman Muse di belakang tidak disentuh. URL callback
-     * diteruskan apa adanya; popup tertutup otomatis hanya setelah
-     * navigasi balik ke muse.ai selesai dimuat (dan popup sempat ke host
-     * lain), atau lewat window.close/tombol tutup/Back.
+     * connector/MCP): tab ekstra baru berprofil sama, transport
+     * asli diteruskan supaya opener tetap bekerja. Halaman Muse di
+     * belakang tidak disentuh. URL callback diteruskan apa adanya;
+     * tab otorisasi tertutup sendiri setelah navigasi balik ke
+     * muse.ai selesai dimuat (dan tab sempat ke host lain), atau
+     * lewat window.close/✕/Back.
      */
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
-    public boolean onCreatePopup(WebViewPool.Entry e, Message resultMsg) {
-        // Hanya profil yang sedang tampil yang boleh membuka popup;
+    public boolean onCreateTab(WebViewPool.Entry e, Message resultMsg) {
+        // Hanya profil yang sedang tampil yang boleh membuka tab;
         // callback dari entry lama (baru saja ditinggalkan switcher)
-        // ditolak supaya popup tidak nyasar ke profil yang salah.
-        if (e != entry) return false;
-        WebView popup = createPopupWebView(e, false);
+        // ditolak supaya tab tidak nyasar ke profil yang salah.
+        if (e != entry || !profileReady()) return false;
+        ProfileTabs.Tab tab = createExtraTab(e.profileId,
+                e.webViewProfileName, false, ProfileTabs.MAIN_TAB_ID,
+                false, ProfileTabs.MAIN_TAB_ID);
         WebView.WebViewTransport transport =
                 (WebView.WebViewTransport) resultMsg.obj;
-        transport.setWebView(popup);
+        transport.setWebView(tab.webView);
         resultMsg.sendToTarget();
+        activateTab(tab.id);
         return true;
     }
 
     /**
      * Navigasi main-frame ke host non-muse.ai (link demo dari chat,
-     * redirect login): buka di tab popup profil yang sama, chat di
-     * belakang utuh. Balik ke muse.ai diteruskan ke WebView utama
-     * profil pemilik apa adanya (callback login diterima di sana).
+     * redirect login): buka di tab ekstra profil yang sama, chat di
+     * belakang utuh. Balik ke muse.ai diteruskan ke tab utama profil
+     * pemilik apa adanya (callback login diterima di sana).
      */
     @Override
     public void onOpenExternalLink(WebViewPool.Entry e, String url) {
-        if (e != entry) return; // profil tersembunyi: telan
-        WebView popup = createPopupWebView(e, true);
-        popupArmed = true; // host tujuan bukan muse.ai
-        popupPageFinished = false;
-        String host = Uri.parse(url).getHost();
-        if (host != null) popupDomain.setText(host);
-        popup.loadUrl(url);
+        if (e != entry || !profileReady()) return; // profil tersembunyi: telan
+        openUrlTab(e, url, true, ProfileTabs.MAIN_TAB_ID);
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private WebView createPopupWebView(WebViewPool.Entry e, boolean fromMain) {
-        closePopup();
-        popupProfileId = e.profileId;
-        popupOwnerEntry = e;
-        popupFromMain = fromMain;
-        popupPageFinished = false;
-        WebView popup = new WebView(this);
-        if (MainActivity.multiProfileSupported()) {
-            androidx.webkit.WebViewCompat.setProfile(popup, e.webViewProfileName);
+    /** Buka URL di tab ekstra baru lalu aktifkan tab itu. */
+    private void openUrlTab(WebViewPool.Entry e, String url,
+                            boolean forwardCallback, long callbackTabId) {
+        ProfileTabs.Tab tab = createExtraTab(e.profileId,
+                e.webViewProfileName, forwardCallback, callbackTabId,
+                false, callbackTabId);
+        String host = ProfileTabs.hostOf(url);
+        tab.armed = !ProfileTabs.isMuseHost(host);
+        tab.domain = host;
+        tab.savedUrl = url;
+        activateTab(tab.id, callbackTabId);
+        tab.webView.loadUrl(url);
+    }
+
+    /** Tombol +: tab muse.ai tambahan sesi profil yang sama. */
+    private void openPlusTab() {
+        if (!profileReady()) return;
+        if (ProfileTabs.setFor(currentProfileId).totalTabs()
+                >= ProfileTabs.MAX_TABS_PER_PROFILE) {
+            Toast.makeText(this, Strings.t(this, "tab_limit_full"),
+                    Toast.LENGTH_SHORT).show();
+            return;
         }
-        WebSettings settings = popup.getSettings();
+        ProfileTabs.Tab tab = createExtraTab(currentProfileId,
+                entry.webViewProfileName, false, ProfileTabs.MAIN_TAB_ID,
+                true, ProfileTabs.MAIN_TAB_ID);
+        tab.domain = "muse.ai";
+        tab.savedUrl = ProfileTabs.HOME_URL;
+        activateTab(tab.id);
+        tab.webView.loadUrl(ProfileTabs.HOME_URL);
+    }
+
+    /**
+     * Buat tab ekstra + WebView-nya (belum diaktifkan/dimuat).
+     * Kapasitas per profil ditegakkan dulu; protectedTabId adalah
+     * tab pembuka yang tidak boleh jadi korban batas.
+     */
+    private ProfileTabs.Tab createExtraTab(String profileId,
+                                           String webViewProfileName,
+                                           boolean forwardCallback,
+                                           long callbackTabId,
+                                           boolean museTab,
+                                           long protectedTabId) {
+        ensureTabCapacity(profileId, protectedTabId);
+        ProfileTabs.Tab tab = ProfileTabs.newTab(profileId,
+                webViewProfileName, forwardCallback, callbackTabId, museTab);
+        createTabWebView(tab);
+        return tab;
+    }
+
+    /**
+     * WebView tab ekstra: profil AndroidX sama dengan profil pemilik
+     * (sesi/cookie sama), context wrapper seperti pool utama supaya
+     * tab bisa dipertahankan melewati recreate/keluar-masuk layar
+     * tanpa membocorkan activity. Rute proxy process-wide mengikuti
+     * profil yang sedang aktif, seperti halaman utama.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private void createTabWebView(ProfileTabs.Tab tab) {
+        android.content.MutableContextWrapper wrapper =
+                new android.content.MutableContextWrapper(
+                        getApplicationContext());
+        wrapper.setBaseContext(this);
+        WebView webView = new WebView(wrapper);
+        if (MainActivity.multiProfileSupported()) {
+            androidx.webkit.WebViewCompat.setProfile(webView,
+                    tab.webViewProfileName);
+        }
+        WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -803,24 +1089,29 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setSafeBrowsingEnabled(true);
         // UA + mixed content sama dengan WebView profil utama,
-        // supaya halaman popup tidak diperlakukan beda oleh situs.
+        // supaya halaman tab tidak diperlakukan beda oleh situs.
         WebViewPool.applyCleanUserAgent(settings);
         settings.setAllowFileAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);
         settings.setAllowUniversalAccessFromFileURLs(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true);
-        popupArmed = false;
-        popupDomain.setText("");
-        Downloads.installCapture(popup);
-        popup.setWebViewClient(new WebViewClient() {
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+        Downloads.installCapture(webView);
+        tab.webView = webView;
+        tab.contextWrapper = wrapper;
+        tab.live = true;
+
+        webView.setWebViewClient(new WebViewClient() {
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(
                     WebView view, android.webkit.WebResourceRequest request) {
-                return Downloads.interceptFile(view, e.webViewProfileName,
+                return Downloads.interceptFile(view, tab.webViewProfileName,
                         request);
             }
 
@@ -829,138 +1120,245 @@ public class WebActivity extends Activity implements WebViewPool.Host {
                                                     android.webkit.WebResourceRequest request) {
                 String url = request.getUrl().toString();
                 if (!request.isForMainFrame()) {
-                    return !(url.startsWith("http://") || url.startsWith("https://"));
+                    return !(url.startsWith("http://")
+                            || url.startsWith("https://"));
                 }
-                // Popup dari link eksternal/redirect login: balik ke
-                // muse.ai diteruskan ke WebView utama profil pemilik
-                // apa adanya (code/state utuh), popup ditutup. Popup
-                // window.open (connect) tetap memuat callback di sini.
-                if (popupFromMain && popupArmed
-                        && (url.startsWith("http://") || url.startsWith("https://"))
-                        && WebViewPool.isMuseHost(Uri.parse(url).getHost())) {
-                    WebViewPool.Entry owner = popupOwnerEntry;
-                    closePopup();
-                    if (owner != null) owner.webView.loadUrl(url);
-                    return true;
-                }
-                // Handler bersama halaman utama: intent://
-                // fallback web dimuat di popup ini, skema aplikasi
-                // Muse native ditelan, callback OAuth http(s) tetap
-                // di dalam popup dan tidak pernah ke aplikasi luar.
-                // Popup bebas navigasi antar-host (OAuth berantai).
-                return WebViewPool.handleUrl(view, url, WebActivity.this, true);
+                return handleTabNavigation(tab, view, url);
             }
 
             @Deprecated
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return WebViewPool.handleUrl(view, url, WebActivity.this, true);
+                return handleTabNavigation(tab, view, url);
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url,
+                                      android.graphics.Bitmap favicon) {
+                String host = ProfileTabs.hostOf(url);
+                if (host != null) {
+                    tab.domain = host;
+                    if (!ProfileTabs.isMuseHost(host)) tab.armed = true;
+                    if (tab.profileId.equals(currentProfileId)) {
+                        renderTabBar();
+                    }
+                }
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                popupPageFinished = true;
-                String host = Uri.parse(url).getHost();
-                if (host != null) popupDomain.setText(host);
-                if (WebViewPool.isMuseHost(host)) {
-                    if (popupArmed) {
-                        // Callback terlanjur termuat di popup (redirect
-                        // lolos shouldOverride): tutup dan muat ulang
-                        // halaman utama profil pemilik bila popup ini
-                        // dari navigasi main-frame, supaya sesi hasil
-                        // login terbaca. Popup connect: chat utuh.
-                        WebViewPool.Entry owner = popupOwnerEntry;
-                        boolean reloadMain = popupFromMain && owner != null;
-                        closePopup();
-                        if (reloadMain) owner.webView.loadUrl("https://muse.ai");
+                tab.pageFinished = true;
+                String host = ProfileTabs.hostOf(url);
+                if (host != null) tab.domain = host;
+                if (ProfileTabs.isMuseHost(host)) {
+                    if (tab.armed && tab.forwardCallback) {
+                        // Callback terlanjur termuat di tab ini (redirect
+                        // lolos shouldOverride): tutup tab, sesi hasil
+                        // login dibaca tab tujuan lewat muat ulang.
+                        deliverCallback(tab, null);
+                        return;
+                    }
+                    if (ProfileTabs.shouldAutoCloseOnMuse(tab, host)) {
+                        // Callback connect/OAuth selesai termuat di tab
+                        // otorisasi: tab tertutup sendiri, tab pembuka
+                        // di belakang utuh.
+                        closeTab(tab);
+                        return;
                     }
                 } else if (host != null) {
-                    popupArmed = true;
+                    tab.armed = true;
                 }
+                if (tab.profileId.equals(currentProfileId)) renderTabBar();
             }
         });
-        popup.setWebChromeClient(new WebChromeClient() {
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                tab.progress = newProgress;
+                if (isTabForeground(tab)) {
+                    progressBar.setProgress(newProgress);
+                    progressBar.setVisibility(newProgress >= 100
+                            ? View.GONE : View.VISIBLE);
+                }
+            }
+
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog,
                                           boolean isUserGesture, Message msg) {
-                // Popup bersarang: ganti isi tab yang sama.
+                // window.open/target=_blank bersarang dari tab ekstra:
+                // tab baru lagi, transport asli supaya opener bekerja.
+                if (!tab.profileId.equals(currentProfileId)
+                        || !profileReady()) {
+                    return false;
+                }
+                ProfileTabs.Tab child = createExtraTab(tab.profileId,
+                        tab.webViewProfileName, false,
+                        ProfileTabs.MAIN_TAB_ID, false, tab.id);
                 WebView.WebViewTransport transport =
                         (WebView.WebViewTransport) msg.obj;
-                transport.setWebView(popup);
+                transport.setWebView(child.webView);
                 msg.sendToTarget();
+                // Tab pembuka yang sedang tampil: tab baru diaktifkan.
+                // Pembuka di latar (tab otorisasi): tab baru dibuat
+                // tanpa merebut fokus.
+                if (isTabForeground(tab)) {
+                    activateTab(child.id, tab.id);
+                } else {
+                    ProfileTabs.enforceLiveCap(
+                            WebViewPool.extraTabLiveLimit(WebActivity.this),
+                            currentProfileId,
+                            ProfileTabs.activeTabId(currentProfileId), tab.id);
+                    renderTabBar();
+                }
                 return true;
             }
 
             @Override
             public void onCloseWindow(WebView window) {
-                closePopup();
+                closeTab(tab);
             }
 
             @Override
             public boolean onShowFileChooser(WebView view,
                                              ValueCallback<Uri[]> callback,
                                              WebChromeClient.FileChooserParams params) {
+                if (!isTabForeground(tab)) return false;
                 return WebActivity.this.onShowFileChooser(callback, params);
             }
         });
-        // Unduhan popup memakai sesi profil pemilik popup,
-        // sama seperti unduhan halaman utama. Hanya popup profil yang
-        // sedang tampil yang boleh mengunduh; popup profil yang
-        // ditinggalkan switcher (tersembunyi) ditolak.
-        popup.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
-            if (popup != popupWebView || e != entry || !popupVisible()) return;
-            // Popup bekas pengalihan link unduhan: halamannya belum
-            // pernah termuat, jadi popup kosong ditutup setelah
-            // unduhan ter-enqueue/tersimpan. Berlaku juga untuk
-            // window.open(url file) yang URL awalnya tidak diketahui
-            // onCreateWindow. Popup yang halamannya sudah termuat
-            // (demo/OAuth) tidak ditutup.
-            boolean closeAfter = !popupPageFinished;
-            Downloads.start(this, popup, e.webViewProfileName, url,
+        // Unduhan tab memakai sesi profil pemilik tab, sama seperti
+        // unduhan halaman utama. Hanya tab aktif profil tampil yang
+        // boleh mengunduh; tab latar/profil lain ditolak.
+        webView.setDownloadListener((url, userAgent, contentDisposition,
+                                     mimeType, contentLength) -> {
+            if (!isTabForeground(tab)) return;
+            // Tab perantara unduhan (link file dialihkan ke tab dulu):
+            // halamannya belum pernah termuat, jadi tab kosongnya
+            // ditutup setelah unduhan ter-enqueue/tersimpan. Berlaku
+            // juga untuk window.open(url file). Tab yang halamannya
+            // sudah termuat (demo/OAuth/chat) tidak ditutup.
+            boolean closeAfter = !tab.pageFinished;
+            Downloads.start(this, webView, tab.webViewProfileName, url,
                     userAgent, contentDisposition, mimeType, contentLength,
-                    closeAfter ? () -> {
-                        if (popupWebView == popup) closePopup();
-                    } : null);
+                    closeAfter ? () -> closeTab(tab) : null);
         });
-        popupWebView = popup;
-        LinearLayout popupRoot = (LinearLayout) popupOverlay.getChildAt(0);
-        popupRoot.addView(popup, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        popupOverlay.setVisibility(View.VISIBLE);
-        return popup;
+        if (tab.webView.getParent() != contentFrame) {
+            contentFrame.addView(webView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        applyTabVisibility();
     }
 
-    private void closePopup() {
-        if (popupWebView != null) {
-            ViewGroup parent = (ViewGroup) popupWebView.getParent();
-            if (parent != null) parent.removeView(popupWebView);
-            popupWebView.stopLoading();
-            popupWebView.setWebChromeClient(null);
-            popupWebView.setWebViewClient(null);
-            popupWebView.destroy();
-            popupWebView = null;
-            popupProfileId = null;
-            popupOwnerEntry = null;
-            popupFromMain = false;
-            popupPageFinished = false;
-            CookieManager.getInstance().flush();
+    /**
+     * Navigasi main-frame di tab ekstra.
+     * @return true kalau URL ditangani (tidak dimuat apa adanya).
+     */
+    private boolean handleTabNavigation(ProfileTabs.Tab tab, WebView view,
+                                        String url) {
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            String host = ProfileTabs.hostOf(url);
+            // Tab link eksternal/redirect login: balik ke muse.ai
+            // diteruskan ke tab pembuka profil pemilik apa adanya
+            // (code/state utuh), tab ini ditutup.
+            if (tab.forwardCallback && tab.armed
+                    && ProfileTabs.isMuseHost(host)) {
+                deliverCallback(tab, url);
+                return true;
+            }
+            // Tab yang sedang di muse.ai (tab + / tab window.open yang
+            // belum ke host lain) mengklik link eksternal: buka tab
+            // baru, halaman muse di tab ini utuh, callback balik ke
+            // tab ini. Hanya saat tab ini yang tampil; tab latar
+            // dibiarkan navigasi di tempatnya.
+            if (!tab.armed && isTabForeground(tab)
+                    && ProfileTabs.isMuseHost(
+                            ProfileTabs.hostOf(view.getUrl()))
+                    && !ProfileTabs.isMuseHost(host)) {
+                openUrlTab(entry, url, true, tab.id);
+                return true;
+            }
+            if (!ProfileTabs.isMuseHost(host)) tab.armed = true;
+            return false; // muat di tab ini (OAuth berantai bebas)
         }
-        popupArmed = false;
-        if (popupOverlay != null) popupOverlay.setVisibility(View.GONE);
+        // Handler bersama halaman utama: intent:// fallback web
+        // dimuat di tab ini, skema aplikasi Muse native ditelan,
+        // callback OAuth http(s) tetap di dalam tab dan tidak pernah
+        // ke aplikasi luar. Hanya tab tampil yang boleh membuka
+        // aplikasi eksternal.
+        return WebViewPool.handleUrl(view, url, this, isTabForeground(tab));
+    }
+
+    /**
+     * Callback muse.ai dari tab otorisasi/link eksternal sampai:
+     * tab ditutup, URL callback (atau muat ulang beranda bila
+     * callback sudah termuat di tab itu, url == null) diteruskan ke
+     * tab pembuka profil pemilik. Bila profil pemilik sedang tidak
+     * tampil, penerusan ke tab utama ditunda sampai profil itu
+     * tampil lagi — tidak dimuat lewat rute proxy profil lain.
+     */
+    private void deliverCallback(ProfileTabs.Tab tab, String url) {
+        long callbackTabId = tab.callbackTabId;
+        String profileId = tab.profileId;
+        boolean profileCurrent = profileId.equals(currentProfileId)
+                && profileReady();
+        // Profil tampil: tab tujuan langsung diaktifkan di bawah,
+        // tetangga tidak perlu dibangunkan dulu.
+        closeTab(tab, !profileCurrent);
+        if (callbackTabId != ProfileTabs.MAIN_TAB_ID) {
+            ProfileTabs.TabSet set = ProfileTabs.peekSet(profileId);
+            ProfileTabs.Tab target = set == null ? null
+                    : set.find(callbackTabId);
+            if (target != null) {
+                if (profileCurrent) {
+                    activateTab(target.id);
+                    if (target.webView != null) {
+                        target.webView.loadUrl(url != null ? url
+                                : ProfileTabs.HOME_URL);
+                    }
+                } else {
+                    // Tab tujuan profil lain: tidurkan (bila hidup) dan
+                    // simpan URL tujuan untuk dimuat saat profilnya
+                    // tampil lagi dan tab itu diaktifkan. URL callback
+                    // tidak aman disimpan: beranda muse.ai saja,
+                    // sesi hasil login terbaca dari cookie profil.
+                    if (target.webView != null) ProfileTabs.sleepTab(target);
+                    target.savedUrl = url != null
+                            && ProfileTabs.isSafeSleepUrl(url)
+                            ? url : ProfileTabs.HOME_URL;
+                    target.domain = "muse.ai";
+                }
+                return;
+            }
+            // Tab pembuka sudah ditutup: jatuh ke tab utama.
+        }
+        if (profileCurrent) {
+            entry.webView.loadUrl(url != null ? url : ProfileTabs.HOME_URL);
+            activateTab(ProfileTabs.MAIN_TAB_ID);
+        } else {
+            ProfileTabs.setFor(profileId).pendingMainUrl =
+                    url != null ? url : ProfileTabs.HOME_URL;
+        }
     }
 
     // --- WebViewPool.Host ---
 
     @Override
     public void onProgress(WebViewPool.Entry e, int progress) {
-        if (progressBar == null || e != entry) return;
+        // Progress tab utama hanya saat tab utama yang aktif; tab
+        // ekstra aktif menggerakkan progress bar-nya sendiri.
+        if (progressBar == null || e != entry || !profileReady()
+                || ProfileTabs.activeTabId(currentProfileId)
+                        != ProfileTabs.MAIN_TAB_ID) return;
         progressBar.setProgress(progress);
         progressBar.setVisibility(progress >= 100 ? View.GONE : View.VISIBLE);
     }
 
     @Override
     public void onMainFrameError(WebViewPool.Entry e) {
-        if (e != entry) return;
+        if (e != entry || !profileReady()
+                || ProfileTabs.activeTabId(currentProfileId)
+                        != ProfileTabs.MAIN_TAB_ID) return;
         Toast.makeText(this, Strings.t(this, "page_load_failed"),
                 Toast.LENGTH_LONG).show();
     }
@@ -994,7 +1392,13 @@ public class WebActivity extends Activity implements WebViewPool.Host {
 
     @Override
     public boolean isEntryActive(WebViewPool.Entry e) {
-        return e != null && e == entry;
+        // Halaman utama hanya "aktif" untuk callback yang merebut
+        // fokus (file chooser/unduhan/link eksternal/aplikasi luar)
+        // saat profilnya tampil DAN tab utamanya yang aktif. Tab
+        // ekstra aktif menangani callback-nya sendiri.
+        return e != null && e == entry && profileReady()
+                && ProfileTabs.activeTabId(currentProfileId)
+                        == ProfileTabs.MAIN_TAB_ID;
     }
 
     @Override
@@ -1018,19 +1422,31 @@ public class WebActivity extends Activity implements WebViewPool.Host {
             hideSwitcher();
             return;
         }
-        if (popupVisible()) {
-            // Mundur selangkah dalam riwayat popup dulu (flow OAuth
-            // multi-langkah tidak mulai dari nol); riwayat habis baru
-            // popup ditutup.
-            if (popupWebView.canGoBack()) popupWebView.goBack();
-            else closePopup();
+        if (!profileReady()) {
+            // Rute proxy profil tujuan masih diterapkan: keluar
+            // seperti sebelumnya, jangan menutup tab set tujuan.
+            super.onBackPressed();
             return;
         }
-        WebView webView = entry == null ? null : entry.webView;
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
+        // Mundur riwayat tab aktif dulu (alur OAuth multi-langkah
+        // tidak mulai dari nol); riwayat habis: tab ekstra aktif
+        // ditutup, tab utama keluar profil seperti sebelumnya.
+        long activeId = ProfileTabs.activeTabId(currentProfileId);
+        ProfileTabs.Tab active = ProfileTabs.activeTab(currentProfileId);
+        WebView webView = active != null ? active.webView
+                : entry == null ? null : entry.webView;
+        boolean canGoBack = webView != null && profileReady()
+                && webView.canGoBack();
+        switch (ProfileTabs.backAction(activeId, canGoBack)) {
+            case HISTORY:
+                webView.goBack();
+                break;
+            case CLOSE_TAB:
+                if (active != null) closeTab(active);
+                break;
+            default:
+                super.onBackPressed();
+                break;
         }
     }
 
@@ -1042,7 +1458,9 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         for (WebViewPool.Entry e : WebViewPool.aliveEntries()) {
             if (e.host() == this && e.loaded) e.webView.onPause();
         }
-        if (popupWebView != null) popupWebView.onPause();
+        for (ProfileTabs.Tab tab : allLiveTabs()) {
+            tab.webView.onPause();
+        }
         CookieManager.getInstance().flush();
         super.onPause();
     }
@@ -1051,25 +1469,36 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     protected void onResume() {
         super.onResume();
         // Bahasa/tema diganti di layar utama saat activity ini di latar:
-        // gambar ulang header/switcher dengan tampilan baru. Recreate
-        // aman untuk sesi (WebView tetap hidup di pool), tapi jangan
-        // memutus tab popup connect/OAuth yang sedang terbuka; bahasa
-        // baru berlaku pada kunjungan berikutnya dalam kasus itu.
-        if ((!Strings.lang(this).equals(lang)
-                || !Theme.savedId(this).equals(themeId))
-                && popupWebView == null) {
+        // gambar ulang header/switcher/bar tab dengan tampilan baru.
+        // Recreate aman untuk sesi dan tab: WebView utama hidup di
+        // pool, tab ekstra hidup di ProfileTabs dengan context
+        // wrapper yang sama, keduanya dipasang lagi tanpa reload.
+        if (!Strings.lang(this).equals(lang)
+                || !Theme.savedId(this).equals(themeId)) {
             recreate();
             return;
         }
         for (WebViewPool.Entry e : WebViewPool.aliveEntries()) {
             if (e.host() == this) e.webView.onResume();
         }
-        if (popupVisible()) popupWebView.onResume();
+        // Hanya tab profil tampil yang dilanjutkan; tab profil lain
+        // tetap pause supaya tidak jalan lewat rute proxy profil ini.
+        // Bila rute masih diterapkan, showProfile yang melanjutkan.
+        if (profileReady()) {
+            for (ProfileTabs.Tab tab
+                    : ProfileTabs.extraTabs(currentProfileId)) {
+                if (tab.webView != null) tab.webView.onResume();
+            }
+        }
     }
 
     @Override
     protected void onDestroy() {
-        closePopup();
+        // Lepas tab ekstra dari layar ini saja; set tab tiap profil
+        // tetap hidup di ProfileTabs, masuk lagi tidak reload.
+        for (ProfileTabs.Tab tab : allLiveTabs()) {
+            ProfileTabs.detach(tab, getApplicationContext());
+        }
         // Lepas semua WebView bertumpuk dari layar ini saja; mereka
         // tetap hidup di pool (anti-lag), masuk lagi tidak reload.
         for (WebViewPool.Entry e : WebViewPool.aliveEntries()) {
@@ -1079,6 +1508,15 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         }
         entry = null;
         super.onDestroy();
+    }
+
+    /** Semua tab ekstra hidup dari semua profil. */
+    private java.util.List<ProfileTabs.Tab> allLiveTabs() {
+        java.util.List<ProfileTabs.Tab> tabs = new java.util.ArrayList<>();
+        for (ProfileTabs.Tab tab : ProfileTabs.allTabs()) {
+            if (tab.webView != null) tabs.add(tab);
+        }
+        return tabs;
     }
 
     private void styleBarButton(Button button) {

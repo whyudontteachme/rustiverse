@@ -10,12 +10,31 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.0.9 (versionCode 26), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.0.9, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.1.0 (versionCode 27), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.1.0, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.1.0
+
+- **Team Profiles for everyone.** Each profile can carry a role
+  label (Manager, Software Engineer, QA, ...) and a manual
+  one-line task note, shown in the sidebar/switcher and carried
+  through export/import. A status dot shows Active / Idle /
+  Sleeping from page-activity heuristics (title changes,
+  navigation, load finished) — honestly labelled Active, not
+  Working, because the app never reads your chat content.
+- **Team cards page** (desktop sidebar menu and Android):
+  one card per profile with role, status, task note, and route
+  (Direct/VPN); clicking a card opens that profile without a
+  reload. No supporter gating — all Team features are free for
+  every user. Each Muse account still stays in control of
+  itself; nothing orchestrates other accounts.
+- **macOS build follows later** if it does not make this release
+  (GitHub's macOS runners often cancel the job in the queue);
+  Windows, Linux, and Android are complete.
 
 ## What's new in v1.0.9
 

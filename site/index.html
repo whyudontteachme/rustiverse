@@ -439,7 +439,7 @@
       <circle cx="54" cy="54" r="6" class="lgdot"/>
     </svg>
     <span class="name">Rustiverse</span>
-    <span class="badge">v1.0.9</span>
+    <span class="badge">v1.1.0</span>
     <span class="spacer"></span>
     <div class="theme-picker" role="group" data-i18n-aria="themeAria" aria-label="Theme">
       <span class="mono theme-label" data-i18n="themeLabel">Theme</span>
@@ -577,6 +577,7 @@
       <div class="panel warn">
         <h3 data-i18n="statusT">Current status</h3>
         <ul>
+          <li data-i18n-html="st110"><strong>v1.1.0:</strong> Team Profiles for everyone — role labels and manual task notes per profile, an honest Active/Idle/Sleeping status dot from page-activity heuristics (never reading chat content), and a Team cards page on desktop and Android; click a card to open that profile without a reload. No supporter gating. The macOS build follows later if it does not make this release.</li>
           <li data-i18n-html="st109"><strong>v1.0.9:</strong> approval cards now render while a Muse profile is in the background — inactive Muse tabs stay visible to the page (parked offscreen on desktop, transparent on Android) instead of being hidden natively, which deferred permission cards until that profile was opened. External and authorization tabs still hide as before; minimizing the desktop still suspends pages to save RAM and shows a waiting approval on restore. The macOS build follows later if it does not make this release.</li>
           <li data-i18n-html="st108"><strong>v1.0.8:</strong> approval cards from background tasks now render without switching chats — Muse pages are no longer frozen when the app goes to the background, leaves to the profile list, or preloads (Android), and restoring or refocusing the desktop window shows a waiting approval immediately without a reload. The macOS build follows later if it does not make this release.</li>
           <li data-i18n-html="st107"><strong>v1.0.7:</strong> Windows desktop suspends profile/tab WebViews when minimized (WebView2 TrySuspend + low memory target) and resumes without a reload, draft and scroll intact; connector/MCP authorization tabs and running downloads are never suspended. Saver mode is more aggressive: extra tabs sleep after 2 minutes, inactive profiles after 5 (desktop and Android). The macOS universal installer is included this time.</li>
@@ -858,6 +859,8 @@
         id: "Yang disimpan aplikasi hanya daftar nama profil. Sesi login disimpan WebView di profilnya masing-masing, seperti di browser." },
       sec4: { en: "No API is used to control your account.", id: "Tidak ada API yang dipakai untuk mengendalikan akunmu." },
       statusT: { en: "Current status", id: "Status saat ini" },
+      st110: { en: `<strong>v1.1.0:</strong> Team Profiles for everyone — role labels and manual task notes per profile, an honest Active/Idle/Sleeping status dot from page-activity heuristics (never reading chat content), and a Team cards page on desktop and Android; click a card to open that profile without a reload. No supporter gating. The macOS build follows later if it does not make this release.`,
+        id: `<strong>v1.1.0:</strong> Tim Profil untuk semua pengguna — label peran dan catatan tugas manual per profil, titik status jujur Aktif/Idle/Tidur dari heuristik aktivitas halaman (tidak pernah membaca isi chat), dan halaman kartu Tim di desktop dan Android; klik kartu membuka profil itu tanpa reload. Tanpa kunci supporter. Build macOS menyusul bila tidak ikut rilis ini.` },
       st109: { en: `<strong>v1.0.9:</strong> approval cards now render while a Muse profile is in the background — inactive Muse tabs stay visible to the page (parked offscreen on desktop, transparent on Android) instead of being hidden natively, which deferred permission cards until that profile was opened. External and authorization tabs still hide as before; minimizing the desktop still suspends pages to save RAM and shows a waiting approval on restore. The macOS build follows later if it does not make this release.`,
         id: `<strong>v1.0.9:</strong> kartu persetujuan sekarang ter-render selagi profil Muse di latar — tab Muse nonaktif tetap dianggap visible oleh halaman (diparkir di luar jendela di desktop, transparan di Android), tidak lagi disembunyikan native yang menunda kartu izin sampai profil itu dibuka. Tab eksternal dan otorisasi tetap disembunyikan seperti sebelumnya; minimize desktop tetap membekukan halaman demi hemat RAM dan menampilkan persetujuan yang menunggu saat restore. Build macOS menyusul bila tidak ikut rilis ini.` },
       st108: { en: `<strong>v1.0.8:</strong> approval cards from background tasks now render without switching chats — Muse pages are no longer frozen when the app goes to the background, leaves to the profile list, or preloads (Android), and restoring or refocusing the desktop window shows a waiting approval immediately without a reload. The macOS build follows later if it does not make this release.`,

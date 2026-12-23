@@ -148,20 +148,20 @@
               data-i18n-title="quickOpenTitle">Switch account · Ctrl+K</button>
       <span id="active-name" class="mono active-name"></span>
     </div>
-    <!-- Bar tab popup: tampil saat window.open/target=_blank dari
-         halaman Muse membuka tab popup di dalam profil. Webview popup
-         ditempel Rust tepat di bawah bar ini; halaman Muse di
-         belakangnya tidak disentuh. -->
-    <div id="popup-bar" class="popup-bar" hidden>
-      <span class="popup-dot" aria-hidden="true"></span>
-      <span class="mono popup-label" data-i18n="popupTab">POPUP TAB</span>
-      <span id="popup-domain" class="popup-domain"></span>
-      <span class="spacer"></span>
-      <span class="popup-hint" data-i18n="popupHint">once connected, this tab closes itself</span>
-      <button id="popup-close" class="tool popup-close" title="Close popup tab" aria-label="Close popup tab"
-              data-i18n-title="popupClose" data-i18n-aria="popupClose">✕</button>
+    <!-- Bar tab per profil: selalu tampil setinggi 40px di bawah
+         toolbar, dan webview anak (tab utama muse.ai + tab ekstra)
+         ditempel Rust tepat di bawah bar ini, jadi layout tidak
+         bergeser saat tab dibuka/ditutup. Tab pertama muse.ai tidak
+         bisa ditutup; link eksternal, popup konektor, dan tombol +
+         membuka tab ekstra milik profil yang sama. -->
+    <div id="tab-bar" class="tab-bar">
+      <div id="tab-list" class="tab-list" role="tablist"
+           aria-label="Profile tabs" data-i18n-aria="tabListAria"></div>
+      <button id="tab-new" class="tab-new" type="button"
+              title="New tab (Ctrl+T)" aria-label="New tab (Ctrl+T)"
+              data-i18n-title="tabNewTitle" data-i18n-aria="tabNewTitle">+</button>
     </div>
-    <!-- Webview profil aktif ditempel Rust di area bawah toolbar ini,
+    <!-- Webview tab aktif ditempel Rust di area bawah bar tab ini,
          menutupi placeholder. Placeholder hanya terlihat saat belum
          ada profil aktif. -->
     <div id="empty" class="empty">
@@ -346,7 +346,7 @@
     <span id="route-avatar" class="avatar delete-avatar" aria-hidden="true"></span>
     <h3 id="route-title"></h3>
   </div>
-  <p id="route-desc" data-i18n="routeDialogSub">Set this profile's proxy route. Leave it empty for a direct connection (the default). "Test IP" opens ipapi.co in this profile's popup tab so you can see which IP and country it exits from.</p>
+  <p id="route-desc" data-i18n="routeDialogSub">Set this profile's proxy route. Leave it empty for a direct connection (the default). "Test IP" opens ipapi.co in a new tab of this profile so you can see which IP and country it exits from.</p>
   <form id="route-form">
     <div class="route-field">
       <label class="mono" for="proxy-url" data-i18n="routeLabel">Route · default: no proxy</label>

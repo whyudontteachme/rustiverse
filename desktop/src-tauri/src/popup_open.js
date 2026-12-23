@@ -1,10 +1,11 @@
-// Rustiverse: window.open() -> tab popup di dalam profil yang sama.
+// Rustiverse: window.open() -> tab baru di dalam profil yang sama.
 //
 // Kenapa script ini ada: handler on_new_window desktop menjawab Deny
-// (popup dibuka sebagai tab internal, bukan jendela OS), sehingga
+// (popup dibuka sebagai tab internal baru, bukan jendela OS dan
+// tidak mengganti tab lain), sehingga
 // window.open() bawaan mengembalikan null ke halaman. Halaman connect
 // connector muse.ai membaca null itu sebagai "popup diblokir" dan
-// menampilkan "Please allow pop-ups and try again", padahal tab popup
+// menampilkan "Please allow pop-ups and try again", padahal tab
 // internalnya siap. Script ini mencegat window.open di frame atas,
 // mengembalikan objek jendela palsu yang tidak null, dan meneruskan
 // URL tujuannya ke backend lewat navigasi host penanda yang dicegat
@@ -119,7 +120,9 @@
         fake.closed = true;
         // Hanya tutup tab bila jendela palsu ini memang yang
         // membukanya; token dicek backend supaya jendela palsu lama
-        // tidak menutup popup yang sudah diganti isi pemilik lain.
+        // tidak menutup tab milik jendela palsu lain. Tiap
+        // window.open = token + tab sendiri; location berikutnya
+        // dari jendela palsu yang sama mengarahkan tab-nya sendiri.
         if (state.opened) {
           navigateMarker(
             'https://' + CLOSE_HOST + '/?t=' + encodeURIComponent(token)
@@ -137,7 +140,9 @@
     return state;
   }
 
-  // Dipanggil backend lewat eval saat tab popup ditutup / berpindah
+  // Dipanggil backend lewat eval saat tab jendela palsu ini ditutup
+  // (manual, cap 8 tab, callback selesai, unduhan perantara) /
+  // berpindah
   // URL, supaya popup.closed dan popup.location.href yang dibaca
   // halaman pembuka (pola polling akhir OAuth) tetap akurat.
   Object.defineProperty(window, '__rustiversePopupSync', {

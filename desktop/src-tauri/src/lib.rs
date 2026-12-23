@@ -29,16 +29,30 @@
 //! backend yang tampil ke pengguna adalah judul jendela halaman
 //! katalog; bahasanya disimpan lewat command `set_language`.
 //!
-//! v1.0 unduhan desktop: handler `on_download` di webview profil
-//! dan popup menyimpan file ke folder Downloads pengguna dengan nama
+//! Tab per profil: bar tab selalu tampil di bawah toolbar (webview
+//! anak selalu digeser turun setinggi bar, layout stabil). Tab
+//! pertama muse.ai tidak bisa ditutup; link eksternal main-frame,
+//! window.open/target=_blank (termasuk popup konektor/OAuth), Tes IP,
+//! dan tombol +/Ctrl+T membuka tab ekstra baru milik profil yang
+//! sama (sesi/cookie/proxy/zoom ikut pemilik), hidup tanpa reload
+//! saat pindah tab/profil. Maks 8 tab/profil termasuk tab utama:
+//! membuka tab ke-9 menutup tab ekstra non-aktif paling lama tidak
+//! dipakai (bukan tab utama/aktif/pembuka) dengan sinkronisasi
+//! `closed` ke jendela palsunya — dipilih tutup, bukan tidurkan,
+//! supaya state OAuth basi tidak hidup lagi diam-diam. Callback
+//! muse.ai tab otorisasi (armed/from_main per tab) kembali ke
+//! tab/profil yang memulai lalu tabnya tertutup sendiri.
+//!
+//! v1.0 unduhan desktop: handler `on_download` di semua webview tab
+//! menyimpan file ke folder Downloads pengguna dengan nama
 //! saran server yang disanitasi dan anti-tabrakan (tidak menimpa file
 //! lama diam-diam, tidak ada eksekusi otomatis). Statusnya dikirim ke
 //! frontend utama sebagai event `download-changed` untuk toast kecil
-//! di sidebar. Popup yang isinya ternyata unduhan (halaman belum
-//! termuat) ditutup lagi supaya tidak menyisakan tab kosong.
+//! di sidebar. Tab perantara yang isinya ternyata unduhan (halaman
+//! belum termuat) ditutup lagi supaya tidak menyisakan tab kosong.
 //!
 //! v1.0 proxy per profil: proxy http/socks5 opsional per profil
-//! dipasang ke webview profil + popup-nya lewat
+//! dipasang ke semua webview tab profil lewat
 //! `WebviewBuilder::proxy_url`.
 //! Default tanpa proxy. Proxy yang mati membuat halaman gagal dimuat
 //! (fail-closed), tidak pernah diam-diam jatuh ke koneksi langsung:
@@ -76,18 +90,23 @@ const MAIN_LABEL: &str = "main";
 const SIDEBAR_WIDTH: f64 = 300.0;
 /// Tinggi toolbar konten di atas webview profil (px logis), sama dengan CSS.
 const TOOLBAR_HEIGHT: f64 = 48.0;
-/// Tinggi bar tab popup di bawah toolbar (px logis), sama dengan CSS.
-const POPUP_BAR_HEIGHT: f64 = 40.0;
-/// Host penanda window.close() dari halaman popup (lihat open_popup).
+/// Tinggi bar tab di bawah toolbar (px logis), sama dengan CSS.
+/// Bar selalu tampil dan webview anak selalu di bawahnya.
+const TAB_BAR_HEIGHT: f64 = 40.0;
+/// Maks tab per profil termasuk tab utama muse.ai.
+const MAX_TABS_PER_PROFILE: usize = 8;
+/// Id tab utama muse.ai (tidak bisa ditutup); tab ekstra mulai 1.
+const MAIN_TAB_ID: u64 = 0;
+/// Host penanda window.close() dari halaman tab ekstra.
 const POPUP_CLOSE_HOST: &str = "popup-close.rustiverse.invalid";
-/// Host penanda window.open() dari halaman profil/popup: script
+/// Host penanda window.open() dari halaman tab mana pun: script
 /// `popup_open.js` mengembalikan objek jendela palsu ke halaman lalu
 /// meneruskan URL tujuan lewat navigasi ke host ini, yang dicegat
 /// on_navigation. Tanpa ini window.open bawaan mengembalikan null
 /// (handler menjawab Deny) dan halaman connect connector muse.ai
 /// menyimpulkan popup diblokir ("Please allow pop-ups").
 const POPUP_OPEN_HOST: &str = "popup-open.rustiverse.invalid";
-/// Script pencegat window.open, dipasang di webview profil + popup.
+/// Script pencegat window.open, dipasang di semua webview tab.
 const POPUP_OPEN_SCRIPT: &str = include_str!("popup_open.js");
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -333,8 +352,7 @@ fn proxy_export(proxy_url: &str) -> (String, bool) {
     (clean, redacted)
 }
 
-/// Pasang proxy profil ke builder webview (profil utama maupun
-/// popup-nya). Tanpa proxy = builder apa adanya (koneksi langsung,
+/// Pasang proxy profil ke builder webview tab mana pun. Tanpa proxy = builder apa adanya (koneksi langsung,
 /// default). Proxy tersimpan yang tidak valid adalah error, BUKAN
 /// fallback diam-diam ke koneksi langsung (fail-closed): pemanggil
 /// membatalkan pembuatan webview dan frontend menampilkan errornya.
@@ -437,48 +455,458 @@ fn validate_short_field(text: &str, max_chars: usize) -> Result<String, String> 
     Ok(text.to_string())
 }
 
-/// Tab popup per profil: window.open/target=_blank dari halaman
-/// Muse membuka webview popup sebagai lapisan di area konten profil yang
-/// sama (sesi/cookie sama), bukan menimpa halaman Muse dan bukan jendela
-/// OS baru. Nilai = URL popup saat ini + apakah popup sudah pernah
-/// mengunjungi host selain muse.ai ("armed"): popup hanya otomatis
-/// tertutup setelah navigasi balik ke muse.ai selesai dimuat DAN armed,
-/// supaya popup yang memang dibuka ke muse.ai tidak langsung tertutup,
-/// sedangkan callback OAuth (code/state di query) diteruskan apa adanya
-/// dan diterima Muse sebelum tab ditutup.
-#[derive(Clone, Serialize)]
-struct PopupView {
-    profile_id: String,
+/// Satu tab dalam set tab satu profil. Tab utama (`MAIN_TAB_ID`)
+/// adalah muse.ai profil itu dan tidak bisa ditutup; tab ekstra
+/// dibuka link eksternal main-frame, window.open/target=_blank
+/// (popup konektor/OAuth), Tes IP, atau tombol +/Ctrl+T (tab
+/// muse.ai kedua). Semua tab satu profil memakai
+/// profile_identifier/data_directory/proxy/zoom yang sama persis,
+/// jadi sesi/cookie menempel ke akun pemiliknya.
+#[derive(Clone)]
+struct TabState {
+    id: u64,
+    /// URL terakhir yang diketahui (awal dibuka, lalu tiap
+    /// `on_page_load` Finished). Dipakai label/tooltip bar tab dan
+    /// memuat ulang tab saat webview-nya dibuat ulang (proxy).
     url: String,
-    domain: String,
-}
-
-struct PopupState {
-    url: String,
+    /// Tab sudah pernah mengunjungi host selain muse.ai (atau dibuka
+    /// ke host selain muse.ai). Tab otorisasi hanya otomatis
+    /// tertutup setelah navigasi balik ke muse.ai selesai dimuat
+    /// DAN armed, supaya tab yang memang dibuka ke muse.ai (Ctrl+T)
+    /// tidak langsung tertutup, sedangkan callback OAuth
+    /// (code/state di query) diterima dulu sebelum tab ditutup.
     armed: bool,
-    /// Popup dibuka dari navigasi main-frame webview profil (link
-    /// eksternal dari chat / redirect login, v1.0), bukan
-    /// window.open. Navigasi balik ke muse.ai dari popup seperti ini
-    /// diteruskan ke webview profil utama apa adanya (callback login
-    /// diterima halaman utama), lalu popup ditutup.
+    /// Tab dibuka dari navigasi main-frame tab utama (link eksternal
+    /// dari chat / redirect login), bukan window.open. Navigasi
+    /// balik ke muse.ai dari tab seperti ini diteruskan ke tab
+    /// utama apa adanya (callback login diterima halaman utama),
+    /// lalu tab ini (dan rantai tab bersarang di atasnya) ditutup.
+    /// Tab bersarang mewarisi flag ini dari tab pembukanya.
     from_main: bool,
-    /// URL awal popup ini dibuka (direset tiap `open_popup`, termasuk
-    /// popup bersarang yang mengganti isi tab). Dipakai handler
-    /// unduhan: unduhan yang URL-nya persis URL awal berarti popup ini
-    /// memang dibuka hanya untuk mengunduh.
+    /// URL awal tab ini dibuka (direset tiap tab diarahkan ulang
+    /// oleh jendela palsu pemiliknya). Dipakai handler unduhan:
+    /// unduhan yang URL-nya persis URL awal berarti tab ini memang
+    /// dibuka hanya untuk mengunduh.
     initial_url: String,
-    /// True setelah halaman popup selesai dimuat (`on_page_load`
-    /// Finished). Popup yang belum loaded dan langsung mengunduh
-    /// adalah tab kosong sisa link unduhan, jadi ditutup lagi setelah
-    /// unduhan dimulai; popup yang halamannya sudah termuat
+    /// True setelah halaman tab selesai dimuat (`on_page_load`
+    /// Finished). Tab yang belum loaded dan langsung mengunduh
+    /// adalah tab kosong sisa link unduhan, jadi ditutup lagi
+    /// setelah unduhan dimulai; tab yang halamannya sudah termuat
     /// (demo/OAuth) tidak ditutup saat unduhan dari dalamnya.
     loaded: bool,
-    /// Token objek jendela palsu (popup_open.js) yang membuka popup
+    /// Token objek jendela palsu (popup_open.js) yang membuka tab
     /// ini, bila dibuka lewat window.open. Dipakai menolak
-    /// location/close dari jendela palsu lama yang tab-nya sudah
-    /// diganti pemilik lain, dan menyinkronkan popup.closed /
+    /// location/close dari jendela palsu yang tab-nya sudah
+    /// ditutup, dan menyinkronkan popup.closed /
     /// popup.location.href ke halaman pembuka.
     open_token: Option<String>,
+    /// Tab yang membuka tab ini (tab utama untuk link eksternal /
+    /// Ctrl+T / Tes IP). Callback/penutupan kembali ke tab ini;
+    /// sinkronisasi jendela palsu dieval ke webview tab ini.
+    opener_tab_id: Option<u64>,
+    /// Urutan pemakaian terakhir (naik tiap tab dibuat/diaktifkan)
+    /// untuk memilih korban cap tab: yang paling lama tidak dipakai.
+    last_used_seq: u64,
+    /// Webview tab sedang dibuat thread lain: pengarahan ulang
+    /// cukup memperbarui `url`, pembuat webview yang menavigasikan
+    /// ke URL terbaru setelah webview jadi.
+    creating: bool,
+    /// Generasi webview tab: naik tiap proxy profil berubah dan
+    /// webview lama ditutup. Pembuatan yang selesai dengan
+    /// generasi lama (proxy lama) menutup webview-nya dan membuat
+    /// ulang dengan generasi/proxy terbaru, bukan menimpa label
+    /// yang sama atau meninggalkan proxy lama diam-diam.
+    generation: u64,
+}
+
+impl TabState {
+    fn main() -> Self {
+        Self {
+            id: MAIN_TAB_ID,
+            url: HOME_URL.to_string(),
+            armed: false,
+            from_main: false,
+            initial_url: HOME_URL.to_string(),
+            loaded: false,
+            open_token: None,
+            opener_tab_id: None,
+            last_used_seq: 1,
+            creating: false,
+            generation: 0,
+        }
+    }
+
+    fn is_main(&self) -> bool {
+        self.id == MAIN_TAB_ID
+    }
+}
+
+/// Set tab satu profil: urutan tampil di bar tab + tab aktifnya.
+/// Pindah profil mengganti set yang tampil; set lain tetap hidup
+/// (webview hide, bukan destroy) jadi tidak reload. Logika di sini
+/// murni (tanpa webview) supaya cap/aktivasi/tutup/token bisa
+/// diuji unit; pemanggil yang menutup/menampilkan webview-nya.
+struct ProfileTabs {
+    tabs: Vec<TabState>,
+    active_tab_id: u64,
+    next_tab_id: u64,
+    seq: u64,
+}
+
+impl ProfileTabs {
+    fn new() -> Self {
+        Self {
+            tabs: vec![TabState::main()],
+            active_tab_id: MAIN_TAB_ID,
+            next_tab_id: MAIN_TAB_ID + 1,
+            seq: 1,
+        }
+    }
+
+    fn tab(&self, tab_id: u64) -> Option<&TabState> {
+        self.tabs.iter().find(|tab| tab.id == tab_id)
+    }
+
+    fn tab_mut(&mut self, tab_id: u64) -> Option<&mut TabState> {
+        self.tabs.iter_mut().find(|tab| tab.id == tab_id)
+    }
+
+    fn touch(&mut self, tab_id: u64) {
+        self.seq += 1;
+        let seq = self.seq;
+        if let Some(tab) = self.tab_mut(tab_id) {
+            tab.last_used_seq = seq;
+        }
+    }
+
+    fn activate(&mut self, tab_id: u64) -> bool {
+        if self.tab(tab_id).is_none() {
+            return false;
+        }
+        self.active_tab_id = tab_id;
+        self.touch(tab_id);
+        true
+    }
+
+    /// Tambah tab ekstra dan jadikan aktif. Bila sudah
+    /// `MAX_TABS_PER_PROFILE`, tab ekstra non-aktif paling lama
+    /// tidak dipakai ditutup dulu (dikembalikan sebagai korban
+    /// supaya pemanggil menutup webview + menyinkronkan `closed`
+    /// ke jendela palsunya); tab utama, tab aktif, dan tab pembuka
+    /// tidak pernah jadi korban selama masih ada pilihan lain.
+    /// Tidur/restore sengaja tidak dipakai: state OAuth basi yang
+    /// hidup lagi lebih berbahaya daripada tab lama tertutup jujur.
+    fn add_tab(
+        &mut self,
+        mut tab: TabState,
+        protect_opener: Option<u64>,
+    ) -> (u64, Option<TabState>) {
+        let evicted = if self.tabs.len() >= MAX_TABS_PER_PROFILE {
+            let victim = self
+                .tabs
+                .iter()
+                .filter(|candidate| {
+                    !candidate.is_main()
+                        && candidate.id != self.active_tab_id
+                        && Some(candidate.id) != protect_opener
+                })
+                .min_by_key(|candidate| candidate.last_used_seq)
+                .or_else(|| {
+                    self.tabs
+                        .iter()
+                        .filter(|candidate| {
+                            !candidate.is_main() && candidate.id != self.active_tab_id
+                        })
+                        .min_by_key(|candidate| candidate.last_used_seq)
+                })
+                .map(|candidate| candidate.id);
+            victim.and_then(|victim_id| {
+                let pos = self.tabs.iter().position(|tab| tab.id == victim_id)?;
+                Some(self.tabs.remove(pos))
+            })
+        } else {
+            None
+        };
+        tab.id = self.next_tab_id;
+        self.next_tab_id += 1;
+        self.seq += 1;
+        tab.last_used_seq = self.seq;
+        let tab_id = tab.id;
+        self.tabs.push(tab);
+        self.active_tab_id = tab_id;
+        (tab_id, evicted)
+    }
+
+    /// Tutup tab ekstra. Tab utama tidak bisa ditutup (`None`).
+    /// Bila tab aktif yang ditutup, tab tetangga sebelumnya (atau
+    /// berikutnya, atau tab utama) jadi aktif; `preferred_next`
+    /// (tab pembuka) menang bila masih ada.
+    fn close_tab(&mut self, tab_id: u64, preferred_next: Option<u64>) -> Option<TabState> {
+        if tab_id == MAIN_TAB_ID {
+            return None;
+        }
+        let pos = self.tabs.iter().position(|tab| tab.id == tab_id)?;
+        let removed = self.tabs.remove(pos);
+        if self.active_tab_id == tab_id {
+            let next = preferred_next
+                .filter(|next| self.tab(*next).is_some())
+                .or_else(|| {
+                    pos.checked_sub(1)
+                        .and_then(|before| self.tabs.get(before))
+                        .map(|tab| tab.id)
+                })
+                .or_else(|| self.tabs.get(pos).map(|tab| tab.id))
+                .unwrap_or(MAIN_TAB_ID);
+            self.active_tab_id = next;
+            self.touch(next);
+        }
+        Some(removed)
+    }
+
+    fn find_by_token(&self, token: &str) -> Option<u64> {
+        self.tabs
+            .iter()
+            .find(|tab| tab.open_token.as_deref() == Some(token))
+            .map(|tab| tab.id)
+    }
+}
+
+/// Set tab semua profil yang pernah dibuka, dikunci id profil.
+struct Tabs(Mutex<HashMap<String, ProfileTabs>>);
+
+fn tab_label(profile_id: &str, tab_id: u64) -> String {
+    format!("tab-{profile_id}-{tab_id}")
+}
+
+fn main_tab_label(profile_id: &str) -> String {
+    tab_label(profile_id, MAIN_TAB_ID)
+}
+
+/// State tab profil aktif untuk frontend (event `tabs-changed` /
+/// command `get_tabs`): bar tab dirender apa adanya dari sini.
+#[derive(Clone, Serialize)]
+struct TabView {
+    id: u64,
+    url: String,
+    domain: String,
+    is_main: bool,
+    active: bool,
+}
+
+#[derive(Clone, Serialize)]
+struct TabsView {
+    profile_id: String,
+    active_tab_id: u64,
+    tabs: Vec<TabView>,
+}
+
+fn tabs_view(profile_id: &str, tabs: &ProfileTabs) -> TabsView {
+    TabsView {
+        profile_id: profile_id.to_string(),
+        active_tab_id: tabs.active_tab_id,
+        tabs: tabs
+            .tabs
+            .iter()
+            .map(|tab| TabView {
+                id: tab.id,
+                domain: tab
+                    .url
+                    .parse::<tauri::Url>()
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_string))
+                    .unwrap_or_default(),
+                url: tab.url.clone(),
+                is_main: tab.is_main(),
+                active: tab.id == tabs.active_tab_id,
+            })
+            .collect(),
+    }
+}
+
+/// Beri tahu frontend set tab profil aktif. Bar tab selalu tampil
+/// (termasuk mode skill/overlay: webview-nya disembunyikan, bar-nya
+/// tetap jadi jalan kembali), jadi payload hanya null bila belum
+/// ada profil aktif. Profil aktif yang set tab-nya belum dibuat
+/// (fallback hapus profil di mode skill) tampil sebagai tab utama
+/// saja sampai benar-benar dibuka.
+fn emit_tabs_state(app: &AppHandle) {
+    let payload = active_id(app).map(|id| {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        match tabs.get(&id) {
+            Some(tabs) => tabs_view(&id, tabs),
+            None => tabs_view(&id, &ProfileTabs::new()),
+        }
+    });
+    let _ = app.emit("tabs-changed", payload);
+}
+
+/// Sinkronkan keadaan tab ke objek jendela palsu di halaman tab
+/// pembuka (popup_open.js): "closed" supaya polling popup.closed
+/// akhir OAuth berhenti, "navigated" supaya popup.location.href
+/// akurat. Eval satu arah, tanpa IPC/capability ke halaman itu.
+/// Tab pembuka yang sudah tertutup dilewati diam-diam.
+fn sync_fake_popup(
+    app: &AppHandle,
+    profile_id: &str,
+    opener_tab_id: Option<u64>,
+    action: &str,
+    token: &str,
+    url: &str,
+) {
+    let opener = opener_tab_id.unwrap_or(MAIN_TAB_ID);
+    if let Some(webview) = app.get_webview(&tab_label(profile_id, opener)) {
+        let script = format!(
+            "window.__rustiversePopupSync&&window.__rustiversePopupSync({},{},{})",
+            serde_json::to_string(action).unwrap_or_else(|_| "\"\"".to_string()),
+            serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string()),
+            serde_json::to_string(url).unwrap_or_else(|_| "\"\"".to_string()),
+        );
+        let _ = webview.eval(&script);
+    }
+}
+
+fn sync_tab_closed(app: &AppHandle, profile_id: &str, tab: &TabState) {
+    if let Some(token) = &tab.open_token {
+        sync_fake_popup(app, profile_id, tab.opener_tab_id, "closed", token, "");
+    }
+}
+
+/// Tampilkan tab aktif satu profil / sembunyikan semua tabnya,
+/// mengikuti profil aktif + mode skill/overlay. Tab aktif
+/// ditampilkan DULU baru yang lain disembunyikan (tanpa frame
+/// kosong). Fokus hanya bila diminta dan tab benar-benar tampil,
+/// supaya kejadian latar (callback profil lain, overlay tutup)
+/// tidak mencuri fokus dari sidebar/modal.
+fn apply_tab_visibility(app: &AppHandle, profile_id: &str, focus_active: bool) {
+    let (tab_ids, active_tab_id) = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        match tabs.get(profile_id) {
+            Some(tabs) => (
+                tabs.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+                tabs.active_tab_id,
+            ),
+            None => return,
+        }
+    };
+    let visible =
+        active_id(app).as_deref() == Some(profile_id) && !skill_mode(app) && !overlay_mode(app);
+    if visible {
+        if let Some(webview) = app.get_webview(&tab_label(profile_id, active_tab_id)) {
+            let (position, size) = content_rect(app);
+            place_webview(app, &webview, position, size);
+            let _ = webview.show();
+            if focus_active {
+                let _ = webview.set_focus();
+            }
+        }
+    }
+    for tab_id in tab_ids {
+        if !visible || tab_id != active_tab_id {
+            if let Some(webview) = app.get_webview(&tab_label(profile_id, tab_id)) {
+                let _ = webview.hide();
+            }
+        }
+    }
+}
+
+/// Tutup satu tab ekstra: keluarkan dari state, hancurkan
+/// webview-nya, sinkronkan `closed` ke jendela palsu pembuka,
+/// tampilkan tab aktif berikutnya. Tab utama / tab yang sudah
+/// tidak ada = `None` tanpa efek. Pemanggil dari handler
+/// navigasi/page-load/unduhan wajib memanggil ini dari thread
+/// terpisah (menutup webview dari handler bisa deadlock Windows);
+/// command frontend memanggilnya langsung dari thread command
+/// lama.
+fn close_tab_internal(
+    app: &AppHandle,
+    profile_id: &str,
+    tab_id: u64,
+    preferred_next: Option<u64>,
+    focus_next: bool,
+) -> Option<TabState> {
+    let (removed, was_active) = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        let profile_tabs = tabs.get_mut(profile_id)?;
+        let was_active = profile_tabs.active_tab_id == tab_id;
+        (profile_tabs.close_tab(tab_id, preferred_next)?, was_active)
+    };
+    if let Some(webview) = app.get_webview(&tab_label(profile_id, tab_id)) {
+        let _ = webview.close();
+    }
+    sync_tab_closed(app, profile_id, &removed);
+    apply_tab_visibility(app, profile_id, focus_next && was_active);
+    emit_tabs_state(app);
+    Some(removed)
+}
+
+/// Tutup tab ini beserta rantai tab pembuka ekstra di atasnya
+/// sampai tab utama (callback from_main yang termuat di tab
+/// bersarang: tab perantara otorisasi tidak ditinggal basi).
+/// Tab utama jadi aktif. Dipanggil dari thread terpisah.
+fn close_tab_chain_to_main(app: &AppHandle, profile_id: &str, tab_id: u64) {
+    let removed = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        let Some(profile_tabs) = tabs.get_mut(profile_id) else {
+            return;
+        };
+        let mut chain = Vec::new();
+        let mut current = Some(tab_id);
+        while let Some(id) = current {
+            if id == MAIN_TAB_ID {
+                break;
+            }
+            let Some(tab) = profile_tabs.tab(id) else {
+                break;
+            };
+            current = tab.opener_tab_id;
+            chain.push(id);
+        }
+        let mut removed = Vec::new();
+        for id in chain {
+            if let Some(pos) = profile_tabs.tabs.iter().position(|tab| tab.id == id) {
+                removed.push(profile_tabs.tabs.remove(pos));
+            }
+        }
+        profile_tabs.active_tab_id = MAIN_TAB_ID;
+        profile_tabs.touch(MAIN_TAB_ID);
+        removed
+    };
+    for tab in &removed {
+        if let Some(webview) = app.get_webview(&tab_label(profile_id, tab.id)) {
+            let _ = webview.close();
+        }
+        sync_tab_closed(app, profile_id, tab);
+    }
+    apply_tab_visibility(app, profile_id, true);
+    emit_tabs_state(app);
+}
+
+/// Tutup semua tab + webview satu profil dan buang set-nya (hapus
+/// profil). Sinkronisasi jendela palsu dilewati: halaman pembuka
+/// ikut hilang bersama profilnya.
+fn close_all_tabs_for(app: &AppHandle, profile_id: &str) {
+    let removed = app
+        .state::<Tabs>()
+        .0
+        .lock()
+        .expect("kunci tab")
+        .remove(profile_id);
+    if let Some(tabs) = removed {
+        for tab in &tabs.tabs {
+            if let Some(webview) = app.get_webview(&tab_label(profile_id, tab.id)) {
+                let _ = webview.close();
+            }
+        }
+    }
+    // Webview tab utama bisa ada walau set tab belum tercatat
+    // (balapan pembuatan): tutup labelnya juga.
+    if let Some(webview) = app.get_webview(&main_tab_label(profile_id)) {
+        let _ = webview.close();
+    }
 }
 
 /// Permintaan dari script popup_open.js lewat host penanda.
@@ -539,80 +967,12 @@ fn parse_popup_marker(url: &tauri::Url) -> Option<PopupMarker> {
 }
 
 /// Host muse.ai atau subdomainnya: satu-satunya host yang boleh
-/// dimuat di webview profil utama.
+/// dimuat di tab utama profil.
 fn is_muse_host(url: &tauri::Url) -> bool {
     match url.host_str() {
         Some(host) => host == "muse.ai" || host.ends_with(".muse.ai"),
         None => false,
     }
-}
-
-struct Popups(Mutex<HashMap<String, PopupState>>);
-
-fn popup_label(profile_id: &str) -> String {
-    format!("popup-{profile_id}")
-}
-
-fn popup_view(profile_id: &str, url: &str) -> PopupView {
-    PopupView {
-        profile_id: profile_id.to_string(),
-        domain: url
-            .parse::<tauri::Url>()
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .unwrap_or_default(),
-        url: url.to_string(),
-    }
-}
-
-/// Beri tahu frontend popup profil aktif yang harus ditampilkan di bar
-/// tab (atau null bila profil aktif tidak punya popup / sedang mode
-/// skill / modal overlay, karena popup ikut disembunyikan).
-fn emit_popup_state(app: &AppHandle) {
-    let payload = if skill_mode(app) || overlay_mode(app) {
-        None
-    } else {
-        active_id(app).and_then(|id| {
-            let popups = app.state::<Popups>();
-            let popups = popups.0.lock().expect("kunci popup");
-            popups.get(&id).map(|state| popup_view(&id, &state.url))
-        })
-    };
-    let _ = app.emit("popup-changed", payload);
-}
-
-/// Sinkronkan keadaan tab popup ke objek jendela palsu di halaman
-/// pembuka (popup_open.js): "closed" supaya polling popup.closed
-/// akhir OAuth berhenti, "navigated" supaya popup.location.href
-/// akurat. Eval satu arah, tanpa IPC/capability ke halaman itu.
-fn sync_fake_popup(app: &AppHandle, profile_id: &str, action: &str, token: &str, url: &str) {
-    if let Some(webview) = app.get_webview(&webview_label(profile_id)) {
-        let script = format!(
-            "window.__rustiversePopupSync&&window.__rustiversePopupSync({},{},{})",
-            serde_json::to_string(action).unwrap_or_else(|_| "\"\"".to_string()),
-            serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string()),
-            serde_json::to_string(url).unwrap_or_else(|_| "\"\"".to_string()),
-        );
-        let _ = webview.eval(&script);
-    }
-}
-
-/// Tutup tab popup satu profil: hancurkan webview popup-nya saja,
-/// halaman Muse di belakang tidak disentuh/reload.
-fn close_popup_for(app: &AppHandle, profile_id: &str) {
-    let removed = app
-        .state::<Popups>()
-        .0
-        .lock()
-        .expect("kunci popup")
-        .remove(profile_id);
-    if let Some(webview) = app.get_webview(&popup_label(profile_id)) {
-        let _ = webview.close();
-    }
-    if let Some(token) = removed.and_then(|state| state.open_token) {
-        sync_fake_popup(app, profile_id, "closed", &token, "");
-    }
-    emit_popup_state(app);
 }
 
 /// Unduhan yang sedang berjalan, dikunci per URL unduhan:
@@ -767,25 +1127,32 @@ fn unique_download_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     }
 }
 
-/// Popup yang ternyata hanya perantara unduhan ditutup lagi setelah
+/// Tab yang ternyata hanya perantara unduhan ditutup lagi setelah
 /// unduhan dimulai, supaya link unduhan host eksternal dari chat
-/// (dialihkan `on_navigation` profil ke popup, v1.0) tidak
-/// menyisakan tab popup kosong dan chat di belakang tetap utuh.
-/// Syaratnya ketat: halaman popup belum pernah selesai dimuat DAN
-/// (popup dibuka dari navigasi main-frame ATAU URL unduhan persis
-/// URL awal popup). Popup yang halamannya sudah termuat (demo,
-/// OAuth) tidak pernah ditutup dari sini. Penutupan di thread
-/// terpisah, pola yang sama dengan `close_popup_for` pemanggil lain.
-fn maybe_close_download_popup(app: &AppHandle, profile_id: &str, download_url: &tauri::Url) {
+/// (dialihkan `on_navigation` tab utama ke tab baru) tidak
+/// menyisakan tab kosong dan chat di belakang tetap utuh.
+/// Syaratnya ketat: tab ekstra, halamannya belum pernah selesai
+/// dimuat, DAN (dibuka dari navigasi main-frame ATAU URL unduhan
+/// persis URL awal tab). Tab utama dan tab yang halamannya sudah
+/// termuat (demo, OAuth) tidak pernah ditutup dari sini. Tab aktif
+/// berikutnya adalah tab pembukanya. Penutupan di thread terpisah.
+fn maybe_close_download_tab(
+    app: &AppHandle,
+    profile_id: &str,
+    tab_id: u64,
+    download_url: &tauri::Url,
+) {
+    if tab_id == MAIN_TAB_ID {
+        return;
+    }
     let initial_url = {
-        let popups_state = app.state::<Popups>();
-        let popups = popups_state.0.lock().expect("kunci popup");
-        match popups.get(profile_id) {
-            Some(state)
-                if !state.loaded
-                    && (state.from_main || state.initial_url == download_url.as_str()) =>
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        match tabs.get(profile_id).and_then(|tabs| tabs.tab(tab_id)) {
+            Some(tab)
+                if !tab.loaded && (tab.from_main || tab.initial_url == download_url.as_str()) =>
             {
-                state.initial_url.clone()
+                tab.initial_url.clone()
             }
             _ => return,
         }
@@ -793,24 +1160,22 @@ fn maybe_close_download_popup(app: &AppHandle, profile_id: &str, download_url: &
     let app = app.clone();
     let profile_id = profile_id.to_string();
     std::thread::spawn(move || {
-        // Popup bisa sudah diganti isi oleh open_popup baru di antara
-        // keputusan dan thread ini jalan; hanya tutup bila masih
-        // popup yang sama (URL awal sama).
-        let still_same = {
-            let popups_state = app.state::<Popups>();
-            let popups = popups_state.0.lock().expect("kunci popup");
-            matches!(
-                popups.get(&profile_id),
-                Some(state) if state.initial_url == initial_url
-            )
+        // Tab bisa sudah diarahkan ulang oleh jendela palsu
+        // pemiliknya di antara keputusan dan thread ini jalan;
+        // hanya tutup bila masih tab perantara yang sama.
+        let opener = {
+            let tabs_state = app.state::<Tabs>();
+            let tabs = tabs_state.0.lock().expect("kunci tab");
+            match tabs.get(&profile_id).and_then(|tabs| tabs.tab(tab_id)) {
+                Some(tab) if tab.initial_url == initial_url && !tab.loaded => tab.opener_tab_id,
+                _ => return,
+            }
         };
-        if still_same {
-            close_popup_for(&app, &profile_id);
-        }
+        close_tab_internal(&app, &profile_id, tab_id, opener, true);
     });
 }
 
-/// Permintaan unduhan dari webview profil/popup. Hanya skema
+/// Permintaan unduhan dari webview tab mana pun. Hanya skema
 /// http/https/blob/data yang diterima; selain itu ditolak (return
 /// false) tanpa toast. Tujuan selalu folder Downloads pengguna
 /// (`download_dir`, fallback folder dari path saran engine), dibuat
@@ -820,7 +1185,7 @@ fn maybe_close_download_popup(app: &AppHandle, profile_id: &str, download_url: &
 /// melanjutkan unduhan ke `destination` yang sudah diganti di sini.
 fn handle_download_requested(
     app: &AppHandle,
-    popup_profile: Option<&str>,
+    tab_ref: Option<(&str, u64)>,
     url: &tauri::Url,
     destination: &mut PathBuf,
 ) -> bool {
@@ -885,8 +1250,8 @@ fn handle_download_requested(
         .unwrap_or_else(|| name.clone());
     *destination = final_path;
     emit_download_toast(app, "started", &file);
-    if let Some(profile_id) = popup_profile {
-        maybe_close_download_popup(app, profile_id, url);
+    if let Some((profile_id, tab_id)) = tab_ref {
+        maybe_close_download_tab(app, profile_id, tab_id, url);
     }
     true
 }
@@ -926,20 +1291,22 @@ fn handle_download_finished(
     emit_download_toast(app, if success { "saved" } else { "failed" }, &file);
 }
 
-/// Pasang handler unduhan v1.0 ke builder webview profil
-/// (`popup_profile: None`) atau popup (`Some(id profil)`, supaya
-/// popup perantara unduhan bisa ditutup lagi). Sesi/cookie unduhan
-/// mengikuti webview-nya, jadi unduhan dari halaman Muse atau popup
-/// OAuth memakai akun profil yang benar.
+/// Pasang handler unduhan v1.0 ke builder webview satu tab
+/// (`tab_ref` = profil + tab pemilik, supaya tab perantara unduhan
+/// bisa ditutup lagi). Sesi/cookie unduhan mengikuti webview-nya,
+/// jadi unduhan dari tab mana pun memakai akun profil yang benar.
 fn with_download_handler<R: tauri::Runtime>(
     builder: WebviewBuilder<R>,
     app: AppHandle,
-    popup_profile: Option<String>,
+    tab_ref: Option<(String, u64)>,
 ) -> WebviewBuilder<R> {
     builder.on_download(move |_webview, event| match event {
-        DownloadEvent::Requested { url, destination } => {
-            handle_download_requested(&app, popup_profile.as_deref(), &url, destination)
-        }
+        DownloadEvent::Requested { url, destination } => handle_download_requested(
+            &app,
+            tab_ref.as_ref().map(|(id, tab)| (id.as_str(), *tab)),
+            &url,
+            destination,
+        ),
         DownloadEvent::Finished { url, path, success } => {
             handle_download_finished(&app, &url, path, success);
             true
@@ -1149,10 +1516,6 @@ fn profile_identifier(profile_id: &str) -> [u8; 16] {
     out
 }
 
-fn webview_label(profile_id: &str) -> String {
-    format!("profile-{profile_id}")
-}
-
 fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> ProfileView {
     ProfileView {
         id: profile.id.clone(),
@@ -1160,7 +1523,7 @@ fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> 
         initials: rustiverse_core::initials(&profile.name),
         color: rustiverse_core::avatar_color(&profile.id).to_string(),
         active: active_id == Some(profile.id.as_str()),
-        loaded: app.get_webview(&webview_label(&profile.id)).is_some(),
+        loaded: app.get_webview(&main_tab_label(&profile.id)).is_some(),
         has_proxy: !profile.proxy_url.trim().is_empty(),
         proxy_display: proxy_display(&profile.proxy_url),
         proxy_label: profile.proxy_label.clone(),
@@ -1177,7 +1540,10 @@ fn active_id(app: &AppHandle) -> Option<String> {
         .clone()
 }
 
-/// Rect area konten (kanan sidebar, bawah toolbar) dalam px logis.
+/// Rect area konten webview anak (kanan sidebar, bawah toolbar +
+/// bar tab yang selalu tampil) dalam px logis. Semua tab semua
+/// profil memakai rect yang sama; yang tampil hanya tab aktif
+/// profil aktif.
 fn content_rect(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     let (mut width, mut height) = (1280.0, 800.0);
     if let Some(window) = app.get_window(MAIN_LABEL) {
@@ -1189,75 +1555,86 @@ fn content_rect(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
         }
     }
     (
-        LogicalPosition::new(SIDEBAR_WIDTH, TOOLBAR_HEIGHT),
+        LogicalPosition::new(SIDEBAR_WIDTH, TOOLBAR_HEIGHT + TAB_BAR_HEIGHT),
         LogicalSize::new(
             (width - SIDEBAR_WIDTH).max(200.0),
-            (height - TOOLBAR_HEIGHT).max(200.0),
+            (height - TOOLBAR_HEIGHT - TAB_BAR_HEIGHT).max(200.0),
         ),
     )
 }
 
-/// Samakan posisi/ukuran semua webview profil dengan area konten saat ini.
-/// Dipanggil saat jendela di-resize supaya webview aktif (dan yang
-/// tersembunyi, agar siap tampil) mengikuti ukuran jendela.
-/// Rect webview popup: area konten di bawah bar tab popup.
-fn popup_rect(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
-    let (position, size) = content_rect(app);
-    (
-        LogicalPosition::new(position.x, position.y + POPUP_BAR_HEIGHT),
-        LogicalSize::new(size.width, (size.height - POPUP_BAR_HEIGHT).max(160.0)),
-    )
-}
-
+/// Samakan posisi/ukuran semua webview tab semua profil dengan
+/// area konten saat ini. Dipanggil saat jendela di-resize supaya
+/// tab aktif (dan yang tersembunyi, agar siap tampil tanpa reload)
+/// mengikuti ukuran jendela.
 fn reposition_profile_webviews(app: &AppHandle) {
     let (position, size) = content_rect(app);
-    let (popup_position, popup_size) = popup_rect(app);
-    let store = app.state::<ProfileStore>();
-    for profile in store.snapshot() {
-        if let Some(webview) = app.get_webview(&webview_label(&profile.id)) {
+    let labels: Vec<String> = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.iter()
+            .flat_map(|(profile_id, profile_tabs)| {
+                profile_tabs
+                    .tabs
+                    .iter()
+                    .map(|tab| tab_label(profile_id, tab.id))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    for label in labels {
+        if let Some(webview) = app.get_webview(&label) {
             let _ = webview.set_position(position);
             let _ = webview.set_size(size);
-        }
-        if let Some(webview) = app.get_webview(&popup_label(&profile.id)) {
-            let _ = webview.set_position(popup_position);
-            let _ = webview.set_size(popup_size);
         }
     }
 }
 
-/// Tangani navigasi host penanda dari popup_open.js. Mengembalikan
-/// true bila URL adalah penanda (navigasi aslinya harus dibatalkan
-/// pemanggil). State tab direservasi sinkron di sini supaya
-/// penerusan location berikutnya dari jendela palsu yang sama tidak
-/// kalah balapan dengan thread pembuat webview; pembuatan webview
-/// sendiri tetap di thread terpisah (deadlock Windows).
-/// `preserve_from_main`: true dari dalam popup (bersarang), false
-/// dari halaman profil (window.open connect, bukan link main-frame).
+/// Tangani navigasi host penanda dari popup_open.js di tab
+/// `source_tab_id`. Mengembalikan true bila URL adalah penanda
+/// (navigasi aslinya harus dibatalkan pemanggil). Reservasi state
+/// tab sinkron di sini supaya penerusan location berikutnya dari
+/// jendela palsu yang sama tidak kalah balapan dengan thread
+/// pembuat webview; pembuatan/penutupan webview sendiri tetap di
+/// thread terpisah (deadlock Windows).
 fn handle_popup_marker(
     app: &AppHandle,
-    profile: &Profile,
+    profile_id: &str,
+    source_tab_id: u64,
     url: &tauri::Url,
-    preserve_from_main: bool,
 ) -> bool {
     let Some(marker) = parse_popup_marker(url) else {
         return false;
     };
     match marker {
         PopupMarker::Close { token } => {
-            let allowed = {
-                let popups_state = app.state::<Popups>();
-                let popups = popups_state.0.lock().expect("kunci popup");
-                match (&token, popups.get(&profile.id)) {
-                    // window.close() halaman popup sendiri: tanpa token.
-                    (None, _) => true,
-                    (Some(token), Some(state)) => state.open_token.as_ref() == Some(token),
-                    (Some(_), None) => false,
+            // Token = popup.close() dari halaman pembuka: tutup tab
+            // milik token itu. Tanpa token = window.close() halaman
+            // tab ekstra itu sendiri: tutup tab sumbernya. Tab
+            // utama tidak pernah tertutup dari sini.
+            let target = match &token {
+                Some(token) => {
+                    let tabs_state = app.state::<Tabs>();
+                    let tabs = tabs_state.0.lock().expect("kunci tab");
+                    tabs.get(profile_id)
+                        .and_then(|tabs| tabs.find_by_token(token))
                 }
+                None if source_tab_id != MAIN_TAB_ID => Some(source_tab_id),
+                None => None,
             };
-            if allowed {
+            if let Some(tab_id) = target {
+                let opener = {
+                    let tabs_state = app.state::<Tabs>();
+                    let tabs = tabs_state.0.lock().expect("kunci tab");
+                    tabs.get(profile_id)
+                        .and_then(|tabs| tabs.tab(tab_id))
+                        .and_then(|tab| tab.opener_tab_id)
+                };
                 let app = app.clone();
-                let profile_id = profile.id.clone();
-                std::thread::spawn(move || close_popup_for(&app, &profile_id));
+                let profile_id = profile_id.to_string();
+                std::thread::spawn(move || {
+                    close_tab_internal(&app, &profile_id, tab_id, opener, true);
+                });
             }
         }
         PopupMarker::Open {
@@ -1265,456 +1642,181 @@ fn handle_popup_marker(
             token,
             first,
         } => {
-            let (allowed, from_main, replaced_token) = {
-                let popups_state = app.state::<Popups>();
-                let mut popups = popups_state.0.lock().expect("kunci popup");
-                let previous = popups.get(&profile.id);
-                let owner = previous
-                    .is_some_and(|state| state.open_token.as_deref() == Some(token.as_str()));
-                if !first && !owner {
-                    // Jendela palsu lama / tab sudah ditutup manual:
-                    // location berikutnya tidak membuka tab baru.
-                    (false, false, None)
-                } else {
-                    let from_main = preserve_from_main
-                        && previous.map(|state| state.from_main).unwrap_or(false);
-                    let armed = !is_muse_host(&target)
-                        || previous.is_some_and(|state| state.armed && owner);
-                    let replaced = previous
-                        .and_then(|state| state.open_token.clone())
-                        .filter(|old| old != &token);
-                    popups.insert(
-                        profile.id.clone(),
-                        PopupState {
-                            url: target.to_string(),
-                            armed,
-                            from_main,
-                            initial_url: target.to_string(),
-                            loaded: false,
-                            open_token: Some(token.clone()),
-                        },
-                    );
-                    (true, from_main, replaced)
-                }
-            };
-            if allowed {
-                if let Some(old_token) = replaced_token {
-                    sync_fake_popup(app, &profile.id, "closed", &old_token, "");
-                }
-                let app = app.clone();
-                let profile = profile.clone();
-                std::thread::spawn(move || {
-                    let store = app.state::<ProfileStore>();
-                    open_popup_token(&app, &store, &profile, target, from_main, Some(token));
-                });
+            if first {
+                // Tiap window.open = tab baru. Tab bersarang
+                // mewarisi from_main tab pembukanya, supaya callback
+                // rantai redirect login tetap kembali ke tab utama.
+                let from_main = {
+                    let tabs_state = app.state::<Tabs>();
+                    let tabs = tabs_state.0.lock().expect("kunci tab");
+                    tabs.get(profile_id)
+                        .and_then(|tabs| tabs.tab(source_tab_id))
+                        .map(|tab| !tab.is_main() && tab.from_main)
+                        .unwrap_or(false)
+                };
+                open_extra_tab(
+                    app,
+                    profile_id,
+                    target,
+                    from_main,
+                    Some(source_tab_id),
+                    Some(token),
+                );
+            } else {
+                // Location berikutnya jendela palsu yang sama
+                // (termasuk target bernama yang dipakai ulang):
+                // arahkan tab milik token itu, jangan buka tab baru.
+                // Token yang tab-nya sudah ditutup manual / kena cap
+                // diabaikan: location-nya tidak menghidupkan tab.
+                redirect_tab_by_token(app, profile_id, &token, target);
             }
         }
     }
     true
 }
 
-/// Buka (atau arahkan ulang) tab popup profil ini ke `url`. Webview popup
-/// memakai profile_identifier/data_directory yang sama persis dengan
-/// webview profilnya, jadi cookie/sesi OAuth menempel ke akun yang benar.
-/// Popup bersarang mengganti isi tab yang sama. Dipanggil dari thread
-/// terpisah (membuat webview dari handler bisa deadlock di Windows).
-fn open_popup(
-    app: &AppHandle,
-    store: &ProfileStore,
-    profile: &Profile,
-    url: tauri::Url,
-    from_main: bool,
-) {
-    open_popup_token(app, store, profile, url, from_main, None);
+/// Arahkan ulang tab milik satu token jendela palsu ke `target`
+/// dan jadikan aktif. State diperbarui sinkron; navigasi webview
+/// di thread terpisah. Tab yang webview-nya masih dibuat cukup
+/// diperbarui URL-nya: pembuat webview menavigasikan ke URL
+/// terbaru setelah webview jadi.
+fn redirect_tab_by_token(app: &AppHandle, profile_id: &str, token: &str, target: tauri::Url) {
+    let tab_id = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        let Some(profile_tabs) = tabs.get_mut(profile_id) else {
+            return;
+        };
+        let Some(tab_id) = profile_tabs.find_by_token(token) else {
+            return;
+        };
+        if let Some(tab) = profile_tabs.tab_mut(tab_id) {
+            // Armed dipertahankan bila tab yang sama diarahkan
+            // balik ke muse.ai (itu callback-nya, tab harus tetap
+            // bisa tutup otomatis setelah termuat).
+            tab.armed = tab.armed || !is_muse_host(&target);
+            tab.url = target.to_string();
+            tab.initial_url = target.to_string();
+            tab.loaded = false;
+        }
+        profile_tabs.activate(tab_id);
+        tab_id
+    };
+    emit_tabs_state(app);
+    let app = app.clone();
+    let profile_id = profile_id.to_string();
+    std::thread::spawn(move || {
+        if let Some(webview) = app.get_webview(&tab_label(&profile_id, tab_id)) {
+            let _ = webview.navigate(target);
+            let still_active = {
+                let tabs_state = app.state::<Tabs>();
+                let tabs = tabs_state.0.lock().expect("kunci tab");
+                tabs.get(&profile_id)
+                    .map(|tabs| tabs.active_tab_id == tab_id)
+                    .unwrap_or(false)
+            };
+            apply_tab_visibility(&app, &profile_id, still_active);
+        } else {
+            let store = app.state::<ProfileStore>();
+            if let Err(e) = ensure_tab_webview(&app, &store, &profile_id, tab_id) {
+                fail_extra_tab(&app, &profile_id, tab_id, &e);
+            }
+        }
+        emit_tabs_state(&app);
+    });
 }
 
-fn open_popup_token(
+/// Buka tab ekstra baru profil ini ke `url` dan jadikan aktif:
+/// reservasi state sinkron (termasuk menutup korban cap di state),
+/// pembuatan webview + penutupan webview korban di thread
+/// terpisah. Webview tab memakai profile_identifier/
+/// data_directory/proxy/zoom yang sama persis dengan tab utama,
+/// jadi cookie/sesi OAuth menempel ke akun yang benar.
+fn open_extra_tab(
     app: &AppHandle,
-    store: &ProfileStore,
-    profile: &Profile,
+    profile_id: &str,
     url: tauri::Url,
     from_main: bool,
+    opener_tab_id: Option<u64>,
     open_token: Option<String>,
-) {
-    if !matches!(url.scheme(), "http" | "https") {
-        return;
-    }
-    let label = popup_label(&profile.id);
-    let replaced_token = {
-        let popups_state = app.state::<Popups>();
-        let mut popups = popups_state.0.lock().expect("kunci popup");
-        // Armed dipertahankan bila token sama (jendela palsu yang
-        // sama mengarahkan tab-nya balik ke muse.ai adalah callback,
-        // tab harus tetap bisa tutup otomatis setelah termuat).
-        let previous = popups.get(&profile.id);
-        let armed = !is_muse_host(&url)
-            || previous.is_some_and(|state| {
-                state.armed && state.open_token.is_some() && state.open_token == open_token
-            });
-        let replaced = previous
-            .and_then(|state| state.open_token.clone())
-            .filter(|old| Some(old) != open_token.as_ref());
-        // State selalu diganti utuh: popup bersarang yang mengganti
-        // isi tab juga mereset initial_url/loaded, jadi keputusan
-        // tutup-otomatis unduhan menilai popup yang sekarang.
-        popups.insert(
-            profile.id.clone(),
-            PopupState {
+) -> u64 {
+    let (tab_id, evicted) = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        let profile_tabs = tabs
+            .entry(profile_id.to_string())
+            .or_insert_with(ProfileTabs::new);
+        profile_tabs.add_tab(
+            TabState {
+                id: 0, // diisi add_tab
                 url: url.to_string(),
-                armed,
+                armed: !is_muse_host(&url),
                 from_main,
                 initial_url: url.to_string(),
                 loaded: false,
                 open_token,
+                opener_tab_id,
+                last_used_seq: 0, // diisi add_tab
+                creating: false,
+                generation: 0,
             },
-        );
-        replaced
+            opener_tab_id,
+        )
     };
-    if let Some(old_token) = replaced_token {
-        sync_fake_popup(app, &profile.id, "closed", &old_token, "");
+    if let Some(evicted) = &evicted {
+        sync_tab_closed(app, profile_id, evicted);
     }
-    if let Some(webview) = app.get_webview(&label) {
-        let _ = webview.navigate(url);
-    } else {
-        let Some(window) = app.get_window(MAIN_LABEL) else {
-            return;
-        };
-        let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url));
-        #[cfg(any(windows, target_os = "macos"))]
-        {
-            builder = builder.profile_identifier(profile_identifier(&profile.id));
+    emit_tabs_state(app);
+    let app = app.clone();
+    let profile_id = profile_id.to_string();
+    std::thread::spawn(move || {
+        if let Some(evicted) = evicted {
+            if let Some(webview) = app.get_webview(&tab_label(&profile_id, evicted.id)) {
+                let _ = webview.close();
+            }
         }
-        builder = match with_profile_data_dir(builder, store, profile) {
-            Ok(builder) => builder,
-            Err(_) => {
-                app.state::<Popups>()
-                    .0
-                    .lock()
-                    .expect("kunci popup")
-                    .remove(&profile.id);
-                emit_popup_state(app);
-                return;
-            }
-        };
-        // Popup memakai proxy yang sama dengan webview profilnya
-        //, jadi callback OAuth / tes IP keluar
-        // lewat jalur akun ini juga. Proxy tersimpan yang tidak valid
-        // membatalkan popup (fail-closed), bukan membuka popup
-        // koneksi langsung diam-diam.
-        builder = match with_profile_proxy(builder, profile) {
-            Ok(builder) => builder,
-            Err(_) => {
-                app.state::<Popups>()
-                    .0
-                    .lock()
-                    .expect("kunci popup")
-                    .remove(&profile.id);
-                emit_popup_state(app);
-                return;
-            }
-        };
-        // window.open bersarang di halaman popup juga lewat objek
-        // jendela palsu (popup_open.js); window.close() dari halaman
-        // (umum di akhir alur OAuth) tidak menutup webview anak Tauri
-        // secara bawaan, jadi diarahkan ke host penanda yang dicegat
-        // on_navigation untuk menutup tab ini.
-        builder = builder.initialization_script(format!(
-            "{POPUP_OPEN_SCRIPT}\nwindow.close = function() {{ location.assign('https://{POPUP_CLOSE_HOST}/'); }};"
-        ));
-        let app_nav = app.clone();
-        let profile_nav = profile.clone();
-        builder = builder.on_navigation(move |url| {
-            // Penanda window.open/close dari script: popup bersarang
-            // mengganti isi tab yang sama, from_main dipertahankan.
-            if handle_popup_marker(&app_nav, &profile_nav, url, true) {
-                return false;
-            }
-            // Popup dari navigasi main-frame (link eksternal/redirect
-            // login): balik ke muse.ai diteruskan ke webview profil
-            // utama apa adanya (query code/state utuh, sesi profil
-            // sama), popup ditutup, halaman utama yang menerima
-            // callback-nya. Popup window.open (connect connector)
-            // tetap memuat callback di popup lalu tertutup sendiri.
-            if is_muse_host(url) {
-                let divert = {
-                    let popups_state = app_nav.state::<Popups>();
-                    let popups = popups_state.0.lock().expect("kunci popup");
-                    popups
-                        .get(&profile_nav.id)
-                        .map(|state| state.from_main && state.armed)
+        let store = app.state::<ProfileStore>();
+        match ensure_tab_webview(&app, &store, &profile_id, tab_id) {
+            Ok(()) => {
+                let still_active = {
+                    let tabs_state = app.state::<Tabs>();
+                    let tabs = tabs_state.0.lock().expect("kunci tab");
+                    tabs.get(&profile_id)
+                        .map(|tabs| tabs.active_tab_id == tab_id)
                         .unwrap_or(false)
                 };
-                if divert {
-                    let app = app_nav.clone();
-                    let profile_id = profile_nav.id.clone();
-                    let target = url.clone();
-                    std::thread::spawn(move || {
-                        if let Some(webview) = app.get_webview(&webview_label(&profile_id)) {
-                            let _ = webview.navigate(target);
-                        }
-                        close_popup_for(&app, &profile_id);
-                    });
-                    return false;
-                }
+                apply_tab_visibility(&app, &profile_id, still_active);
             }
-            // Popup bebas navigasi antar-host http(s) (OAuth berantai);
-            // skema lain ditolak aman.
-            matches!(url.scheme(), "http" | "https") || url.as_str() == "about:blank"
-        });
-        // Popup bersarang: ganti isi tab yang sama.
-        let app_nested = app.clone();
-        let profile_nested = profile.clone();
-        builder = builder.on_new_window(move |url, _features| {
-            // Anchor target=_blank / window.open yang lolos script:
-            // penanda ditangani sebagai penanda, URL http(s) lain
-            // mengganti isi tab yang sama.
-            if handle_popup_marker(&app_nested, &profile_nested, &url, true) {
-                return tauri::webview::NewWindowResponse::Deny;
-            }
-            if matches!(url.scheme(), "http" | "https") {
-                let app = app_nested.clone();
-                let profile = profile_nested.clone();
-                std::thread::spawn(move || {
-                    let store = app.state::<ProfileStore>();
-                    let from_main = {
-                        let popups_state = app.state::<Popups>();
-                        let popups = popups_state.0.lock().expect("kunci popup");
-                        popups
-                            .get(&profile.id)
-                            .map(|s| s.from_main)
-                            .unwrap_or(false)
-                    };
-                    open_popup(&app, &store, &profile, url, from_main);
-                });
-            }
-            tauri::webview::NewWindowResponse::Deny
-        });
-        // Lacak URL untuk bar tab + tutup otomatis setelah callback
-        // muse.ai selesai dimuat (query code/state utuh, tidak diubah).
-        let app_load = app.clone();
-        let profile_load = profile.id.clone();
-        builder = builder.on_page_load(move |_webview, payload| {
-            if payload.event() != PageLoadEvent::Finished {
-                return;
-            }
-            let url = payload.url().clone();
-            let (close, reload_main, open_token) = {
-                let popups_state = app_load.state::<Popups>();
-                let mut popups = popups_state.0.lock().expect("kunci popup");
-                match popups.get_mut(&profile_load) {
-                    Some(state) => {
-                        state.url = url.to_string();
-                        state.loaded = true;
-                        let token = state.open_token.clone();
-                        if !is_muse_host(&url) {
-                            state.armed = true;
-                            (false, false, token)
-                        } else if state.armed && state.from_main {
-                            // Callback terlanjur termuat di popup
-                            // (redirect yang lolos on_navigation):
-                            // tutup popup dan muat ulang halaman
-                            // utama supaya sesi hasil login terbaca.
-                            (true, true, token)
-                        } else {
-                            (state.armed, false, token)
-                        }
-                    }
-                    None => (false, false, None),
-                }
-            };
-            if let Some(token) = &open_token {
-                sync_fake_popup(&app_load, &profile_load, "navigated", token, url.as_str());
-            }
-            if close {
-                let app = app_load.clone();
-                let profile_id = profile_load.clone();
-                std::thread::spawn(move || {
-                    if reload_main {
-                        if let Some(webview) = app.get_webview(&webview_label(&profile_id)) {
-                            let _ = webview.navigate(HOME_URL.parse().expect("URL muse.ai valid"));
-                        }
-                    }
-                    close_popup_for(&app, &profile_id);
-                });
-            } else {
-                emit_popup_state(&app_load);
-            }
-        });
-        // Unduhan dari popup (termasuk link unduhan eksternal yang
-        // dialihkan ke sini) disimpan handler yang sama; popup
-        // perantara unduhan ditutup lagi oleh handler itu.
-        builder = with_download_handler(builder, app.clone(), Some(profile.id.clone()));
-        let (position, size) = popup_rect(app);
-        if let Err(e) = window.add_child(builder, position, size) {
-            // Popup gagal dibuat (mis. environment proxy): jangan
-            // diam — frontend menampilkan error + jalan keluar rute,
-            // dan tidak ada webview setengah jadi yang tertinggal.
-            if let Some(webview) = app.get_webview(&label) {
-                let _ = webview.close();
-            }
-            emit_profile_open_failed(app, &profile.id, &err_code_detail("open_profile_failed", e));
-            let removed = app
-                .state::<Popups>()
-                .0
-                .lock()
-                .expect("kunci popup")
-                .remove(&profile.id);
-            if let Some(token) = removed.and_then(|state| state.open_token) {
-                sync_fake_popup(app, &profile.id, "closed", &token, "");
-            }
-            emit_popup_state(app);
-            return;
+            Err(e) => fail_extra_tab(&app, &profile_id, tab_id, &e),
         }
-    }
-    // Tampilkan hanya bila profil ini aktif dan tidak tertutup mode lain.
-    if let Some(webview) = app.get_webview(&label) {
-        let (position, size) = popup_rect(app);
-        let _ = webview.set_position(position);
-        let _ = webview.set_size(size);
-        // Popup mengikuti zoom pemiliknya (nilai tersimpan terbaru,
-        // bukan salinan profil saat popup dibuka).
-        let zoom = store
-            .snapshot()
-            .iter()
-            .find(|p| p.id == profile.id)
-            .map(|p| sanitize_zoom(p.zoom))
-            .unwrap_or_else(|| sanitize_zoom(profile.zoom));
-        let _ = webview.set_zoom(zoom);
-        if active_id(app).as_deref() == Some(profile.id.as_str())
-            && !skill_mode(app)
-            && !overlay_mode(app)
-        {
-            let _ = webview.show();
-            let _ = webview.set_focus();
-        } else {
-            let _ = webview.hide();
-        }
-    }
-    emit_popup_state(app);
+        emit_tabs_state(&app);
+    });
+    tab_id
 }
 
-/// Buat webview anak satu profil bila belum ada (isolasi sesi persis
-/// v1.0 — identifier/data directory sama, jadi sesi login lama
-/// terbawa; proxy profil v1.0 dipasang di sini). Tidak mengubah
-/// profil aktif / visibilitas: pemanggil yang mengatur tampil atau
-/// sembunyi. Dipakai `activate_profile` dan recreate webview saat
-/// proxy berubah. Harus dipanggil dari thread terpisah atau command
-/// async: membuat webview dari command sinkron bisa deadlock di
-/// Windows (WebView2).
-fn ensure_profile_webview(
-    app: &AppHandle,
-    store: &ProfileStore,
-    profile: &Profile,
-) -> Result<(), String> {
-    let window = app
-        .get_window(MAIN_LABEL)
-        .ok_or_else(|| err_code("main_window_missing"))?;
-    let label = webview_label(&profile.id);
-    let (position, size) = content_rect(app);
-
-    if app.get_webview(&label).is_none() {
-        let url: tauri::Url = HOME_URL.parse().expect("URL muse.ai valid");
-        let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url));
-
-        #[cfg(any(windows, target_os = "macos"))]
-        {
-            builder = builder.profile_identifier(profile_identifier(&profile.id));
-        }
-        builder = with_profile_data_dir(builder, store, profile)?;
-
-        // window.open (mis. connect connector/MCP) dicegat script
-        // popup_open.js: halaman menerima objek jendela palsu yang
-        // tidak null, URL tujuannya diteruskan lewat host penanda
-        // ke tab popup profil ini. Tanpa script itu jawaban Deny di
-        // bawah membuat window.open mengembalikan null dan muse.ai
-        // menampilkan "Please allow pop-ups and try again".
-        builder = builder.initialization_script(POPUP_OPEN_SCRIPT);
-
-        // target=_blank / window.open yang lolos script membuka tab
-        // popup di dalam profil ini: lapisan webview di atas halaman
-        // Muse dengan sesi yang sama, tanpa jendela OS baru dan
-        // tanpa menimpa halaman Muse di belakangnya.
-        let app_for_popup = app.clone();
-        let profile_for_popup = profile.clone();
-        builder = builder.on_new_window(move |url, _features| {
-            if handle_popup_marker(&app_for_popup, &profile_for_popup, &url, false) {
-                return tauri::webview::NewWindowResponse::Deny;
-            }
-            if matches!(url.scheme(), "http" | "https") {
-                let app = app_for_popup.clone();
-                let profile = profile_for_popup.clone();
-                std::thread::spawn(move || {
-                    let store = app.state::<ProfileStore>();
-                    open_popup(&app, &store, &profile, url, false);
-                });
-            }
-            tauri::webview::NewWindowResponse::Deny
-        });
-
-        // Navigasi main-frame ke host selain muse.ai/subdomainnya
-        // (link demo dari chat tanpa target=_blank, redirect login)
-        // tidak menimpa halaman Muse: dialihkan ke tab popup profil
-        // yang sama, navigasi di webview utama ditolak, chat di
-        // belakang utuh. Balik ke muse.ai diteruskan ke webview
-        // utama (lihat on_navigation popup). Skema non-http(s)
-        // ditolak aman; about:blank dibiarkan untuk internal halaman.
-        let app_for_nav = app.clone();
-        let profile_for_nav = profile.clone();
-        builder = builder.on_navigation(move |url| {
-            // Penanda window.open/close dari popup_open.js: buka/tutup
-            // tab popup profil ini, navigasi penandanya dibatalkan
-            // supaya halaman Muse tidak berpindah.
-            if handle_popup_marker(&app_for_nav, &profile_for_nav, url, false) {
-                return false;
-            }
-            if url.as_str() == "about:blank" {
-                return true;
-            }
-            if !matches!(url.scheme(), "http" | "https") {
-                return false;
-            }
-            if is_muse_host(url) {
-                return true;
-            }
-            let app = app_for_nav.clone();
-            let profile = profile_for_nav.clone();
-            let target = url.clone();
-            std::thread::spawn(move || {
-                let store = app.state::<ProfileStore>();
-                open_popup(&app, &store, &profile, target, true);
-            });
-            false
-        });
-
-        // Unduhan dari halaman Muse sendiri (host muse.ai, blob,
-        // data) disimpan ke Downloads tanpa menimpa chat.
-        builder = with_download_handler(builder, app.clone(), None);
-
-        // Proxy per profil: proxy tersimpan yang tidak valid
-        // menggagalkan pembuatan webview (fail-closed), tidak pernah
-        // diam-diam membuka muse.ai lewat koneksi langsung.
-        builder = with_profile_proxy(builder, profile)?;
-
-        if let Err(e) = window.add_child(builder, position, size) {
-            // Webview setengah jadi tidak boleh tertinggal menutupi
-            // area konten dan menelan klik: tutup labelnya bila ada.
-            if let Some(webview) = app.get_webview(&label) {
-                let _ = webview.close();
-            }
-            let code = if profile.proxy_url.trim().is_empty() {
-                "open_profile_failed"
-            } else {
-                "proxy_webview_failed"
-            };
-            return Err(err_code_detail(code, e));
-        }
-        // Zoom tersimpan profil ini diterapkan ke webview barunya;
-        // sesi/identifier tidak berubah, hanya skala tampil.
-        if let Some(webview) = app.get_webview(&label) {
-            let _ = webview.set_zoom(sanitize_zoom(profile.zoom));
-        }
+/// Tab ekstra gagal dibuat (mis. environment proxy): keluarkan
+/// dari state, sinkronkan `closed` ke jendela palsunya, tampilkan
+/// tab pembuka/tetangga, dan kabari frontend supaya kotak error
+/// tampil dengan jalan keluar (edit rute) — bukan kegagalan diam
+/// dan bukan tab kosong yang menelan klik. Profil yang keburu
+/// dihapus tidak dilaporkan.
+fn fail_extra_tab(app: &AppHandle, profile_id: &str, tab_id: u64, error: &str) {
+    let profile_exists = app
+        .state::<ProfileStore>()
+        .snapshot()
+        .iter()
+        .any(|profile| profile.id == profile_id);
+    let opener = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.get(profile_id)
+            .and_then(|tabs| tabs.tab(tab_id))
+            .and_then(|tab| tab.opener_tab_id)
+    };
+    close_tab_internal(app, profile_id, tab_id, opener, true);
+    if profile_exists {
+        emit_profile_open_failed(app, profile_id, error);
     }
-    Ok(())
 }
 
 /// Posisikan webview hanya bila rect-nya benar-benar berubah.
@@ -1756,38 +1858,414 @@ fn emit_profile_open_failed(app: &AppHandle, profile_id: &str, error: &str) {
     );
 }
 
-/// Pulihkan UI setelah profil gagal dibuka: profil aktif sebelumnya
-/// ditampilkan lagi + fokus, overlay tidak ditinggal menyala, popup
-/// state disegarkan. Kegagalan satu profil tidak boleh mengunci
-/// klik profil lain / area browser.
-fn recover_after_open_failure(app: &AppHandle, store: &ProfileStore, failed_id: &str) {
-    if let Some(webview) = app.get_webview(&webview_label(failed_id)) {
-        let _ = webview.hide();
+/// Buat webview anak satu tab bila belum ada (isolasi sesi persis
+/// v1.0 — identifier/data directory sama untuk semua tab satu
+/// profil, jadi sesi login lama terbawa; proxy + zoom profil
+/// dipasang di sini dari data profil terbaru). Tidak mengubah tab
+/// aktif; visibilitas diatur `apply_tab_visibility`, kecuali
+/// penyelesaian pembuatan ini sendiri yang menerapkannya supaya
+/// tab yang baru jadi langsung tampil bila memang tab aktif.
+/// Harus dipanggil dari thread terpisah atau command async:
+/// membuat webview dari handler/command sinkron bisa deadlock di
+/// Windows (WebView2). Tab yang keburu ditutup/dihapus saat
+/// pembuatan berjalan ditutup lagi webview-nya dan dianggap
+/// selesai, bukan error.
+fn ensure_tab_webview(
+    app: &AppHandle,
+    store: &ProfileStore,
+    profile_id: &str,
+    tab_id: u64,
+) -> Result<(), String> {
+    let profile = store
+        .snapshot()
+        .into_iter()
+        .find(|profile| profile.id == profile_id)
+        .ok_or_else(|| err_code("profile_not_found"))?;
+    let label = tab_label(profile_id, tab_id);
+    if app.get_webview(&label).is_some() {
+        return Ok(());
     }
-    if let Some(webview) = app.get_webview(&popup_label(failed_id)) {
-        let _ = webview.hide();
+    // Reservasi pembuatan + URL awal/generasi dari state tab.
+    let (initial_url, generation) = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        let profile_tabs = tabs
+            .entry(profile_id.to_string())
+            .or_insert_with(ProfileTabs::new);
+        let Some(tab) = profile_tabs.tab_mut(tab_id) else {
+            return Ok(()); // tab sudah ditutup: tidak ada yang dibuat
+        };
+        if tab.creating {
+            return Ok(()); // thread lain sedang membuat; dia yang menampilkan
+        }
+        tab.creating = true;
+        (tab.url.clone(), tab.generation)
+    };
+    let clear_creating = |app: &AppHandle| {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        if let Some(tab) = tabs
+            .get_mut(profile_id)
+            .and_then(|tabs| tabs.tab_mut(tab_id))
+        {
+            tab.creating = false;
+        }
+    };
+    let window = match app.get_window(MAIN_LABEL) {
+        Some(window) => window,
+        None => {
+            clear_creating(app);
+            return Err(err_code("main_window_missing"));
+        }
+    };
+    let is_main = tab_id == MAIN_TAB_ID;
+    // Tab utama hanya boleh memuat muse.ai: URL tersimpan di luar
+    // itu (tidak seharusnya terjadi) jatuh ke beranda. Tab ekstra
+    // memuat URL terakhirnya (pembuatan ulang setelah proxy).
+    let start_url: tauri::Url = initial_url
+        .parse()
+        .ok()
+        .filter(|url: &tauri::Url| {
+            matches!(url.scheme(), "http" | "https") && (!is_main || is_muse_host(url))
+        })
+        .unwrap_or_else(|| HOME_URL.parse().expect("URL muse.ai valid"));
+    let loaded_url = start_url.to_string();
+    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(start_url));
+
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        builder = builder.profile_identifier(profile_identifier(profile_id));
     }
-    if !skill_mode(app) && !overlay_mode(app) {
-        if let Some(active) = active_id(app).filter(|id| id != failed_id) {
-            if let Some(webview) = app.get_webview(&webview_label(&active)) {
-                let (position, size) = content_rect(app);
-                place_webview(app, &webview, position, size);
-                let _ = webview.show();
-                let _ = webview.set_focus();
+    builder = match with_profile_data_dir(builder, store, &profile) {
+        Ok(builder) => builder,
+        Err(e) => {
+            clear_creating(app);
+            return Err(e);
+        }
+    };
+
+    // window.open (mis. connect connector/MCP) dicegat script
+    // popup_open.js: halaman menerima objek jendela palsu yang
+    // tidak null, URL tujuannya diteruskan lewat host penanda ke
+    // tab baru profil ini. Tanpa script itu jawaban Deny di bawah
+    // membuat window.open mengembalikan null dan muse.ai
+    // menampilkan "Please allow pop-ups and try again". Di tab
+    // ekstra window.close() halaman (umum di akhir alur OAuth)
+    // diarahkan ke host penanda untuk menutup tab ini; tab utama
+    // tidak bisa ditutup halaman.
+    builder = if is_main {
+        builder.initialization_script(POPUP_OPEN_SCRIPT)
+    } else {
+        builder.initialization_script(format!(
+            "{POPUP_OPEN_SCRIPT}\nwindow.close = function() {{ location.assign('https://{POPUP_CLOSE_HOST}/'); }};"
+        ))
+    };
+
+    // target=_blank / window.open yang lolos script membuka tab
+    // ekstra baru di profil ini (tiap pembukaan tab baru, tab
+    // pembuka tetap hidup di belakangnya), tanpa jendela OS baru.
+    let app_new_window = app.clone();
+    let profile_new_window = profile_id.to_string();
+    builder = builder.on_new_window(move |url, _features| {
+        if handle_popup_marker(&app_new_window, &profile_new_window, tab_id, &url) {
+            return tauri::webview::NewWindowResponse::Deny;
+        }
+        if matches!(url.scheme(), "http" | "https") {
+            let from_main = {
+                let tabs_state = app_new_window.state::<Tabs>();
+                let tabs = tabs_state.0.lock().expect("kunci tab");
+                tabs.get(&profile_new_window)
+                    .and_then(|tabs| tabs.tab(tab_id))
+                    .map(|tab| !tab.is_main() && tab.from_main)
+                    .unwrap_or(false)
+            };
+            open_extra_tab(
+                &app_new_window,
+                &profile_new_window,
+                url,
+                from_main,
+                Some(tab_id),
+                None,
+            );
+        }
+        tauri::webview::NewWindowResponse::Deny
+    });
+
+    let app_nav = app.clone();
+    let profile_nav = profile_id.to_string();
+    builder = builder.on_navigation(move |url| {
+        // Penanda window.open/close dari popup_open.js: buka/tutup
+        // tab profil ini, navigasi penandanya dibatalkan supaya
+        // halaman tab ini tidak berpindah.
+        if handle_popup_marker(&app_nav, &profile_nav, tab_id, url) {
+            return false;
+        }
+        if url.as_str() == "about:blank" {
+            return true;
+        }
+        if !matches!(url.scheme(), "http" | "https") {
+            return false;
+        }
+        if is_main {
+            // Navigasi main-frame tab utama ke host selain
+            // muse.ai/subdomainnya (link demo dari chat tanpa
+            // target=_blank, redirect login) tidak menimpa halaman
+            // Muse: dibuka sebagai tab ekstra from_main, chat di
+            // belakang utuh.
+            if is_muse_host(url) {
+                return true;
             }
-            if let Some(webview) = app.get_webview(&popup_label(&active)) {
-                let _ = webview.show();
+            open_extra_tab(
+                &app_nav,
+                &profile_nav,
+                url.clone(),
+                true,
+                Some(MAIN_TAB_ID),
+                None,
+            );
+            return false;
+        }
+        // Tab ekstra bebas navigasi antar-host http(s) (OAuth
+        // berantai, link di halaman demo tetap di tab ini), kecuali
+        // callback from_main: balik ke muse.ai diteruskan ke tab
+        // utama apa adanya (query code/state utuh, sesi profil
+        // sama), rantai tab otorisasi ditutup, halaman utama yang
+        // menerima callback-nya. Tab window.open (connect
+        // connector) tetap memuat callback di tab-nya lalu tertutup
+        // sendiri setelah termuat (on_page_load).
+        if is_muse_host(url) {
+            let divert = {
+                let tabs_state = app_nav.state::<Tabs>();
+                let tabs = tabs_state.0.lock().expect("kunci tab");
+                tabs.get(&profile_nav)
+                    .and_then(|tabs| tabs.tab(tab_id))
+                    .map(|tab| tab.from_main && tab.armed)
+                    .unwrap_or(false)
+            };
+            if divert {
+                let app = app_nav.clone();
+                let profile_id = profile_nav.clone();
+                let target = url.clone();
+                std::thread::spawn(move || {
+                    let store = app.state::<ProfileStore>();
+                    let _ = ensure_tab_webview(&app, &store, &profile_id, MAIN_TAB_ID);
+                    if let Some(webview) = app.get_webview(&main_tab_label(&profile_id)) {
+                        let _ = webview.navigate(target);
+                    }
+                    close_tab_chain_to_main(&app, &profile_id, tab_id);
+                });
+                return false;
+            }
+        }
+        true
+    });
+
+    // Lacak URL untuk bar tab + tutup otomatis tab otorisasi
+    // setelah callback muse.ai selesai dimuat (query code/state
+    // utuh, tidak diubah).
+    let app_load = app.clone();
+    let profile_load = profile_id.to_string();
+    builder = builder.on_page_load(move |_webview, payload| {
+        if payload.event() != PageLoadEvent::Finished {
+            return;
+        }
+        let url = payload.url().clone();
+        let (close, reload_main, open_token, opener, url_changed) = {
+            let tabs_state = app_load.state::<Tabs>();
+            let mut tabs = tabs_state.0.lock().expect("kunci tab");
+            match tabs
+                .get_mut(&profile_load)
+                .and_then(|tabs| tabs.tab_mut(tab_id))
+            {
+                Some(tab) => {
+                    let url_changed = tab.url != url.as_str();
+                    tab.url = url.to_string();
+                    tab.loaded = true;
+                    let token = tab.open_token.clone();
+                    let opener = tab.opener_tab_id;
+                    if tab.is_main() {
+                        (false, false, token, opener, url_changed)
+                    } else if !is_muse_host(&url) {
+                        tab.armed = true;
+                        (false, false, token, opener, url_changed)
+                    } else if tab.armed && tab.from_main {
+                        // Callback terlanjur termuat di tab ekstra
+                        // (redirect yang lolos on_navigation): tutup
+                        // rantai tabnya dan muat ulang tab utama
+                        // supaya sesi hasil login terbaca.
+                        (true, true, token, opener, url_changed)
+                    } else {
+                        (tab.armed, false, token, opener, url_changed)
+                    }
+                }
+                None => (false, false, None, None, false),
+            }
+        };
+        if let Some(token) = &open_token {
+            sync_fake_popup(
+                &app_load,
+                &profile_load,
+                opener,
+                "navigated",
+                token,
+                url.as_str(),
+            );
+        }
+        if close {
+            let app = app_load.clone();
+            let profile_id = profile_load.clone();
+            std::thread::spawn(move || {
+                if reload_main {
+                    if let Some(webview) = app.get_webview(&main_tab_label(&profile_id)) {
+                        let _ = webview.navigate(HOME_URL.parse().expect("URL muse.ai valid"));
+                    }
+                    close_tab_chain_to_main(&app, &profile_id, tab_id);
+                } else {
+                    // Kembali ke tab yang memulai (opener), bukan
+                    // sekadar tetangga.
+                    close_tab_internal(&app, &profile_id, tab_id, opener, true);
+                }
+            });
+        } else if url_changed {
+            emit_tabs_state(&app_load);
+        }
+    });
+
+    // Unduhan dari tab ini disimpan handler yang sama; tab
+    // perantara unduhan ditutup lagi oleh handler itu.
+    builder = with_download_handler(builder, app.clone(), Some((profile_id.to_string(), tab_id)));
+
+    // Proxy per profil: proxy tersimpan yang tidak valid
+    // menggagalkan pembuatan webview (fail-closed), tidak pernah
+    // diam-diam membuka halaman lewat koneksi langsung.
+    builder = match with_profile_proxy(builder, &profile) {
+        Ok(builder) => builder,
+        Err(e) => {
+            clear_creating(app);
+            return Err(e);
+        }
+    };
+
+    let (position, size) = content_rect(app);
+    if let Err(e) = window.add_child(builder, position, size) {
+        // Webview setengah jadi tidak boleh tertinggal menutupi
+        // area konten dan menelan klik: tutup labelnya bila ada.
+        if let Some(webview) = app.get_webview(&label) {
+            let _ = webview.close();
+        }
+        clear_creating(app);
+        let code = if profile.proxy_url.trim().is_empty() {
+            "open_profile_failed"
+        } else {
+            "proxy_webview_failed"
+        };
+        return Err(err_code_detail(code, e));
+    }
+
+    // Penyelesaian: tab bisa sudah ditutup/diarahkan ulang selama
+    // pembuatan berjalan.
+    let (still_exists, latest_url, is_active_tab, stale_generation) = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        match tabs.get_mut(profile_id) {
+            Some(profile_tabs) => {
+                let is_active_tab = profile_tabs.active_tab_id == tab_id;
+                match profile_tabs.tab_mut(tab_id) {
+                    Some(tab) => {
+                        tab.creating = false;
+                        (
+                            true,
+                            tab.url.clone(),
+                            is_active_tab,
+                            tab.generation != generation,
+                        )
+                    }
+                    None => (false, String::new(), false, false),
+                }
+            }
+            None => (false, String::new(), false, false),
+        }
+    };
+    if stale_generation {
+        // Proxy berubah selama pembuatan: webview ini memakai
+        // proxy lama. Tutup dan buat ulang generasi terbaru.
+        if let Some(webview) = app.get_webview(&label) {
+            let _ = webview.close();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        return ensure_tab_webview(app, store, profile_id, tab_id);
+    }
+    // Profil keburu dihapus selama pembuatan: jangan tinggalkan
+    // webview/set tab yatim untuk profil yang sudah tidak ada.
+    let profile_exists = store.snapshot().iter().any(|p| p.id == profile_id);
+    if !still_exists || !profile_exists {
+        if !profile_exists {
+            app.state::<Tabs>()
+                .0
+                .lock()
+                .expect("kunci tab")
+                .remove(profile_id);
+        }
+        if let Some(webview) = app.get_webview(&label) {
+            let _ = webview.close();
+        }
+        return Ok(());
+    }
+    if let Some(webview) = app.get_webview(&label) {
+        // Zoom tersimpan profil diterapkan ke webview barunya; sesi/
+        // identifier tidak berubah, hanya skala tampil.
+        let zoom = store
+            .snapshot()
+            .iter()
+            .find(|p| p.id == profile_id)
+            .map(|p| sanitize_zoom(p.zoom))
+            .unwrap_or_else(|| sanitize_zoom(profile.zoom));
+        let _ = webview.set_zoom(zoom);
+        // Pengarahan ulang jendela palsu selama pembuatan: kejar
+        // URL terbarunya sekarang.
+        if latest_url != loaded_url {
+            if let Ok(target) = latest_url.parse::<tauri::Url>() {
+                let _ = webview.navigate(target);
             }
         }
     }
+    apply_tab_visibility(app, profile_id, is_active_tab);
+    Ok(())
+}
+
+/// Pulihkan UI setelah profil gagal dibuka: semua tab profil gagal
+/// disembunyikan, profil aktif sebelumnya ditampilkan lagi +
+/// fokus, overlay tidak ditinggal menyala, state tab disegarkan.
+/// Kegagalan satu profil tidak boleh mengunci klik profil lain /
+/// area browser.
+fn recover_after_open_failure(app: &AppHandle, store: &ProfileStore, failed_id: &str) {
+    let tab_ids: Vec<u64> = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.get(failed_id)
+            .map(|tabs| tabs.tabs.iter().map(|tab| tab.id).collect())
+            .unwrap_or_else(|| vec![MAIN_TAB_ID])
+    };
+    for tab_id in tab_ids {
+        if let Some(webview) = app.get_webview(&tab_label(failed_id, tab_id)) {
+            let _ = webview.hide();
+        }
+    }
+    if !skill_mode(app) && !overlay_mode(app) {
+        if let Some(active) = active_id(app).filter(|id| id != failed_id) {
+            apply_tab_visibility(app, &active, true);
+        }
+    }
     let _ = store;
-    emit_popup_state(app);
+    emit_tabs_state(app);
     notify_profiles_changed(app);
 }
 
-/// Aktifkan satu profil di area konten jendela utama: buat webview
-/// anaknya bila belum ada, sembunyikan webview profil lain tanpa
-/// menghancurkannya (keep-alive, tidak reload).
+/// Aktifkan satu profil di area konten jendela utama: buat set tab
+/// dan webview tab utama (dan tab aktifnya) bila belum ada,
+/// sembunyikan semua tab profil lain tanpa menghancurkannya
+/// (keep-alive, tidak reload). Set tab profil ini tampil apa
+/// adanya seperti ditinggalkan.
 fn activate_profile(
     app: &AppHandle,
     store: &ProfileStore,
@@ -1796,58 +2274,51 @@ fn activate_profile(
     let window = app
         .get_window(MAIN_LABEL)
         .ok_or_else(|| err_code("main_window_missing"))?;
-    let label = webview_label(&profile.id);
-    let (position, size) = content_rect(app);
-    if let Err(e) = ensure_profile_webview(app, store, profile) {
+    {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.entry(profile.id.clone())
+            .or_insert_with(ProfileTabs::new);
+    }
+    if let Err(e) = ensure_tab_webview(app, store, &profile.id, MAIN_TAB_ID) {
         recover_after_open_failure(app, store, &profile.id);
         return Err(e);
+    }
+    // Tab aktif ekstra yang webview-nya belum ada (mis. pembuatan
+    // ulang proxy gagal di tengah) dibuat lagi; gagal = tab itu
+    // ditutup jujur dan tab utama yang tampil, profil tetap terbuka.
+    let active_tab_id = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.get(&profile.id)
+            .map(|tabs| tabs.active_tab_id)
+            .unwrap_or(MAIN_TAB_ID)
+    };
+    if active_tab_id != MAIN_TAB_ID
+        && app
+            .get_webview(&tab_label(&profile.id, active_tab_id))
+            .is_none()
+    {
+        if let Err(e) = ensure_tab_webview(app, store, &profile.id, active_tab_id) {
+            fail_extra_tab(app, &profile.id, active_tab_id, &e);
+        }
     }
 
     // Mengaktifkan profil selalu keluar dari halaman Katalog Skill
     // (klik profil, deep link, profil baru, fallback hapus, install).
     set_skill_mode_state(app, false);
-    // Tampilkan target DULU, baru sembunyikan yang lain: urutan lama
-    // (hide semua -> show target) menyisakan frame kosong/kedip.
-    // Rect hanya diubah bila berubah (place_webview), fokus hanya
-    // sekali ke webview target.
-    if let Some(webview) = app.get_webview(&label) {
-        place_webview(app, &webview, position, size);
-        if overlay_mode(app) {
-            // Modal frontend sedang terbuka: jangan tampil di atasnya.
-            let _ = webview.hide();
-        } else {
-            let _ = webview.show();
-            let _ = webview.set_focus();
-        }
-    }
-    // Popup profil ini (bila ada) tampil lagi di atas halamannya.
-    if let Some(webview) = app.get_webview(&popup_label(&profile.id)) {
-        let (popup_position, popup_size) = popup_rect(app);
-        place_webview(app, &webview, popup_position, popup_size);
-        if overlay_mode(app) {
-            let _ = webview.hide();
-        } else {
-            let _ = webview.show();
-            let _ = webview.set_focus();
-        }
-    }
-    for other in store.snapshot() {
-        if other.id != profile.id {
-            if let Some(webview) = app.get_webview(&webview_label(&other.id)) {
-                let _ = webview.hide();
-            }
-            // Popup profil lain ikut disembunyikan, tidak bocor tampil.
-            if let Some(webview) = app.get_webview(&popup_label(&other.id)) {
-                let _ = webview.hide();
-            }
-        }
-    }
-
     *app.state::<ActiveProfile>()
         .0
         .lock()
         .expect("kunci profil aktif") = Some(profile.id.clone());
-    emit_popup_state(app);
+    apply_tab_visibility(app, &profile.id, !overlay_mode(app));
+    // Semua tab profil lain ikut disembunyikan, tidak bocor tampil.
+    for other in store.snapshot() {
+        if other.id != profile.id {
+            apply_tab_visibility(app, &other.id, false);
+        }
+    }
+    emit_tabs_state(app);
     let _ = window.set_title(&format!("{} — Rustiverse", profile.name));
     // Fokus jendela hanya bila belum fokus (deep link dari luar);
     // switch biasa tidak perlu fokus ganda setelah fokus webview.
@@ -2055,48 +2526,50 @@ async fn open_profile(
     activate_profile(&app, &store, &profile)
 }
 
-/// Buat ulang webview satu profil setelah proxynya berubah:
-/// webview lama sudah ditutup pemanggil, di sini dibuat lagi dengan
-/// profile_identifier/data_directory yang sama persis (sesi cookie
-/// tetap) dan proxy baru. Di thread terpisah dengan jeda singkat
+/// Buat ulang semua webview tab satu profil setelah proxynya
+/// berubah: webview lama sudah ditutup pemanggil, di sini dibuat
+/// lagi satu per satu dengan profile_identifier/data_directory
+/// yang sama persis (sesi cookie tetap), proxy baru, dan URL
+/// terakhir tiap tab — set tab, urutan, tab aktif, token jendela
+/// palsu, dan flag armed/from_main dipertahankan, jadi tab lain
+/// profil ini tidak rusak sebisa mungkin (halaman memang termuat
+/// ulang; di Windows sesi profil ber-proxy bisa berbeda, lihat
+/// catatan modal rute). Di thread terpisah dengan jeda singkat
 /// supaya teardown native webview lama (WebView2/WKWebView/
 /// WebKitGTK) selesai sebelum label yang sama dipakai lagi. Profil
 /// lain tidak disentuh; visibilitas mengikuti keadaan saat thread
-/// jalan (profil aktif + bukan mode skill/overlay = tampil, selain
-/// itu sembunyi), jadi pindah profil di tengah jeda tetap aman.
-/// Profil yang keburu dihapus tidak dibuatkan webview lagi.
-fn recreate_profile_webview(app: &AppHandle, profile_id: &str) {
+/// jalan, jadi pindah profil di tengah jeda tetap aman. Profil
+/// yang keburu dihapus tidak dibuatkan webview lagi. Tab ekstra
+/// yang gagal dibuat ulang ditutup jujur; tab utama yang gagal
+/// memulihkan UI seperti kegagalan buka profil biasa.
+fn recreate_profile_tabs(app: &AppHandle, profile_id: &str) {
     let app = app.clone();
     let profile_id = profile_id.to_string();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(200));
         let store = app.state::<ProfileStore>();
-        let Some(profile) = store.snapshot().into_iter().find(|p| p.id == profile_id) else {
+        if !store.snapshot().iter().any(|p| p.id == profile_id) {
             return;
+        }
+        let tab_ids: Vec<u64> = {
+            let tabs_state = app.state::<Tabs>();
+            let tabs = tabs_state.0.lock().expect("kunci tab");
+            tabs.get(&profile_id)
+                .map(|tabs| tabs.tabs.iter().map(|tab| tab.id).collect())
+                .unwrap_or_else(|| vec![MAIN_TAB_ID])
         };
-        match ensure_profile_webview(&app, &store, &profile) {
-            Ok(()) => {
-                if let Some(webview) = app.get_webview(&webview_label(&profile.id)) {
-                    let (position, size) = content_rect(&app);
-                    let _ = webview.set_position(position);
-                    let _ = webview.set_size(size);
-                    if active_id(&app).as_deref() == Some(profile.id.as_str())
-                        && !skill_mode(&app)
-                        && !overlay_mode(&app)
-                    {
-                        let _ = webview.show();
-                        let _ = webview.set_focus();
-                    } else {
-                        let _ = webview.hide();
-                    }
+        for tab_id in tab_ids {
+            if let Err(e) = ensure_tab_webview(&app, &store, &profile_id, tab_id) {
+                if tab_id == MAIN_TAB_ID {
+                    recover_after_open_failure(&app, &store, &profile_id);
+                    emit_profile_open_failed(&app, &profile_id, &e);
+                } else {
+                    fail_extra_tab(&app, &profile_id, tab_id, &e);
                 }
             }
-            Err(e) => {
-                recover_after_open_failure(&app, &store, &profile.id);
-                emit_profile_open_failed(&app, &profile.id, &e);
-            }
         }
-        emit_popup_state(&app);
+        apply_tab_visibility(&app, &profile_id, false);
+        emit_tabs_state(&app);
         notify_profiles_changed(&app);
     });
 }
@@ -2108,9 +2581,9 @@ fn recreate_profile_webview(app: &AppHandle, profile_id: &str) {
 /// password tidak perlu diketik ulang), atau URL proxy baru utuh
 /// yang divalidasi ketat. Bentuk tersamar yang diubah sebagian
 /// ditolak (`proxy_masked`) supaya password tidak pernah tertimpa
-/// titik-titik. Bila proxy berubah dan webview profil ini hidup,
-/// popup-nya ditutup dan webview-nya dibuat ulang dengan sesi yang
-/// sama; profil lain tidak disentuh.
+/// titik-titik. Bila proxy berubah dan set tab profil ini hidup,
+/// semua webview tabnya ditutup dan dibuat ulang dengan sesi yang
+/// sama dan URL terakhir tiap tab; profil lain tidak disentuh.
 #[tauri::command]
 async fn update_profile_route(
     app: AppHandle,
@@ -2156,19 +2629,42 @@ async fn update_profile_route(
     };
 
     if proxy_changed {
-        // Popup lama masih memakai proxy lama: tutup. Popup berikutnya
-        // (connect/tes IP) dibuat dengan proxy baru.
-        close_popup_for(&app, &updated.id);
-        if let Some(webview) = app.get_webview(&webview_label(&updated.id)) {
-            let _ = webview.close();
-            recreate_profile_webview(&app, &updated.id);
+        // Semua webview tab lama masih memakai proxy lama: tutup
+        // webview-nya saja (state tab dipertahankan), lalu buat
+        // ulang dengan proxy baru. Tab ditandai loaded supaya
+        // unduhan pertama setelah pembuatan ulang tidak menutup
+        // tab yang sebenarnya sudah pernah termuat.
+        let tab_ids: Vec<u64> = {
+            let tabs_state = app.state::<Tabs>();
+            let mut tabs = tabs_state.0.lock().expect("kunci tab");
+            match tabs.get_mut(&updated.id) {
+                Some(profile_tabs) => {
+                    for tab in &mut profile_tabs.tabs {
+                        tab.loaded = true;
+                        tab.generation += 1;
+                        tab.initial_url = tab.url.clone();
+                    }
+                    profile_tabs.tabs.iter().map(|tab| tab.id).collect()
+                }
+                None => Vec::new(),
+            }
+        };
+        let mut had_webview = false;
+        for tab_id in tab_ids {
+            if let Some(webview) = app.get_webview(&tab_label(&updated.id, tab_id)) {
+                let _ = webview.close();
+                had_webview = true;
+            }
+        }
+        if had_webview {
+            recreate_profile_tabs(&app, &updated.id);
         }
     }
     notify_profiles_changed(&app);
     Ok(profile_view(&app, &updated, active_id(&app).as_deref()))
 }
 
-/// URL yang boleh dibuka sebagai tab popup profil dari modal rute:
+/// URL yang boleh dibuka sebagai tab baru profil dari modal rute:
 /// hanya halaman cek IP ipapi.co (tes IP, menampilkan IP + negara
 /// tanpa API key). Allowlist persis host+path https tanpa
 /// kredensial/query/fragment, jadi command ini tidak bisa dipakai
@@ -2192,8 +2688,8 @@ fn validate_profile_popup_url(text: &str) -> Result<tauri::Url, String> {
     }
 }
 
-/// Buka URL allowlist (tes IP) sebagai tab popup profil
-/// ini: profilnya diaktifkan dulu supaya popup terlihat, popup memakai
+/// Buka URL allowlist (tes IP) sebagai tab ekstra baru profil
+/// ini: profilnya diaktifkan dulu supaya tab terlihat, tab memakai
 /// sesi + proxy profil yang sama, halaman Muse di belakang utuh.
 #[tauri::command]
 async fn open_profile_popup_url(
@@ -2209,112 +2705,191 @@ async fn open_profile_popup_url(
         .find(|p| p.id == id)
         .ok_or_else(|| err_code("profile_not_found"))?;
     activate_profile(&app, &store, &profile)?;
-    open_popup(&app, &store, &profile, url, false);
+    open_extra_tab(&app, &profile.id, url, false, Some(MAIN_TAB_ID), None);
     Ok(())
 }
 
-/// Navigasi webview profil aktif dari toolbar konten: kembali, maju,
-/// muat ulang, atau pulang ke muse.ai (mis. setelah tautan eksternal
-/// menavigasikan webview profil ini keluar dari Muse).
+/// Navigasi tab aktif profil aktif dari toolbar konten: kembali,
+/// maju, muat ulang, atau pulang ke muse.ai. Beranda di tab
+/// utama menavigasikan tab itu ke muse.ai; beranda di tab ekstra
+/// menavigasikan tab ekstra itu sendiri ke muse.ai (bukan
+/// menutupnya) dan melepas flag otorisasinya, jadi tab itu
+/// berperilaku seperti tab muse.ai kedua sesudahnya.
 #[tauri::command]
 fn webview_nav(app: AppHandle, action: String) -> Result<(), String> {
     // Di halaman Katalog Skill toolbar navigasi tidak berlaku; jangan
-    // menggerakkan webview profil yang sedang disembunyikan.
+    // menggerakkan webview tab yang sedang disembunyikan.
     if skill_mode(&app) {
         return Ok(());
     }
     let Some(id) = active_id(&app) else {
         return Ok(());
     };
-    // Saat tab popup terbuka, toolbar bekerja pada popup; beranda
-    // menutup popup dan kembali ke halaman Muse di belakangnya.
-    if app.get_webview(&popup_label(&id)).is_some() {
-        if action == "home" {
-            close_popup_for(&app, &id);
-            if let Some(webview) = app.get_webview(&webview_label(&id)) {
-                let _ = webview.set_focus();
-            }
-            return Ok(());
-        }
-        let webview = app.get_webview(&popup_label(&id)).expect("popup ada");
-        return match action.as_str() {
-            "back" => webview.eval("history.back()"),
-            "forward" => webview.eval("history.forward()"),
-            "reload" => webview.eval("location.reload()"),
-            _ => return Err(err_code("nav_unknown")),
-        }
-        .map_err(|e| err_code_detail("nav_failed", e));
-    }
-    let Some(webview) = app.get_webview(&webview_label(&id)) else {
+    let active_tab_id = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.get(&id)
+            .map(|tabs| tabs.active_tab_id)
+            .unwrap_or(MAIN_TAB_ID)
+    };
+    let Some(webview) = app.get_webview(&tab_label(&id, active_tab_id)) else {
         return Ok(());
     };
     match action.as_str() {
         "back" => webview.eval("history.back()"),
         "forward" => webview.eval("history.forward()"),
         "reload" => webview.eval("location.reload()"),
-        "home" => webview.navigate(HOME_URL.parse().expect("URL muse.ai valid")),
+        "home" => {
+            if active_tab_id != MAIN_TAB_ID {
+                let tabs_state = app.state::<Tabs>();
+                let mut tabs = tabs_state.0.lock().expect("kunci tab");
+                if let Some(tab) = tabs
+                    .get_mut(&id)
+                    .and_then(|tabs| tabs.tab_mut(active_tab_id))
+                {
+                    tab.armed = false;
+                    tab.from_main = false;
+                    tab.initial_url = HOME_URL.to_string();
+                    tab.loaded = false;
+                }
+            }
+            webview.navigate(HOME_URL.parse().expect("URL muse.ai valid"))
+        }
         _ => return Err(err_code("nav_unknown")),
     }
     .map_err(|e| err_code_detail("nav_failed", e))
 }
 
-/// Tutup tab popup profil aktif dari tombol ✕ bar tab frontend.
+/// State tab profil aktif untuk muat awal frontend (sesudahnya
+/// event `tabs-changed` yang menyinkronkan).
 #[tauri::command]
-fn close_popup(app: AppHandle) {
-    if let Some(id) = active_id(&app) {
-        close_popup_for(&app, &id);
-        if let Some(webview) = app.get_webview(&webview_label(&id)) {
-            let _ = webview.set_focus();
+fn get_tabs(app: AppHandle) -> Option<TabsView> {
+    active_id(&app).map(|id| {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        match tabs.get(&id) {
+            Some(tabs) => tabs_view(&id, tabs),
+            None => tabs_view(&id, &ProfileTabs::new()),
         }
+    })
+}
+
+/// Tab baru (tombol + / Ctrl+T): tab muse.ai kedua milik profil
+/// aktif, sesi/proxy/zoom sama. Dari halaman Skill/Komunitas tab
+/// baru sekaligus kembali ke profil. Cap 8 tab ditangani
+/// `open_extra_tab` (tab non-aktif tertua ditutup).
+#[tauri::command]
+async fn new_tab(app: AppHandle, store: State<'_, ProfileStore>) -> Result<(), String> {
+    let Some(id) = active_id(&app) else {
+        return Ok(());
+    };
+    let profile = store
+        .snapshot()
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| err_code("profile_not_found"))?;
+    // Pastikan profil benar-benar terbuka (keluar mode skill,
+    // webview tab utama ada) sebelum tab ekstra dibuat.
+    activate_profile(&app, &store, &profile)?;
+    let opener = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.get(&id).map(|tabs| tabs.active_tab_id)
+    };
+    open_extra_tab(
+        &app,
+        &id,
+        HOME_URL.parse().expect("URL muse.ai valid"),
+        false,
+        opener,
+        None,
+    );
+    Ok(())
+}
+
+/// Aktifkan satu tab profil aktif (klik bar tab / Ctrl+Tab /
+/// Ctrl+1..9 dari shell). Dari halaman Skill/Komunitas klik tab
+/// kembali ke profil itu. Webview tab yang belum ada dibuat;
+/// tab lain dipertahankan hidup tanpa reload.
+#[tauri::command]
+async fn activate_tab(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    tab_id: u64,
+) -> Result<(), String> {
+    let Some(id) = active_id(&app) else {
+        return Ok(());
+    };
+    let profile = store
+        .snapshot()
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| err_code("profile_not_found"))?;
+    let known = {
+        let tabs_state = app.state::<Tabs>();
+        let mut tabs = tabs_state.0.lock().expect("kunci tab");
+        match tabs.get_mut(&id) {
+            Some(profile_tabs) => profile_tabs.activate(tab_id),
+            None => tab_id == MAIN_TAB_ID,
+        }
+    };
+    if !known {
+        return Ok(());
+    }
+    // Keluar mode skill + pastikan webview tab utama/aktif ada.
+    activate_profile(&app, &store, &profile)?;
+    if app.get_webview(&tab_label(&id, tab_id)).is_none() {
+        if let Err(e) = ensure_tab_webview(&app, &store, &id, tab_id) {
+            if tab_id == MAIN_TAB_ID {
+                return Err(e);
+            }
+            fail_extra_tab(&app, &id, tab_id, &e);
+            return Ok(());
+        }
+    }
+    apply_tab_visibility(&app, &id, !overlay_mode(&app));
+    emit_tabs_state(&app);
+    Ok(())
+}
+
+/// Tutup satu tab ekstra profil aktif (tombol ✕ / Ctrl+W dari
+/// shell). Tab utama ditolak diam-diam oleh `close_tab_internal`.
+#[tauri::command]
+fn close_tab(app: AppHandle, tab_id: u64) {
+    if let Some(id) = active_id(&app) {
+        let opener = {
+            let tabs_state = app.state::<Tabs>();
+            let tabs = tabs_state.0.lock().expect("kunci tab");
+            tabs.get(&id)
+                .and_then(|tabs| tabs.tab(tab_id))
+                .and_then(|tab| tab.opener_tab_id)
+        };
+        close_tab_internal(&app, &id, tab_id, opener, true);
     }
 }
 
 /// Tampilkan/sembunyikan halaman Katalog Skill frontend lokal di area
-/// konten. Masuk mode skill menyembunyikan semua webview profil tanpa
-/// menghancurkannya (keep-alive, sesi dan halaman Muse utuh); keluar
-/// mode skill menampilkan lagi webview profil aktif persis seperti
+/// konten. Masuk mode skill menyembunyikan semua webview tab semua
+/// profil tanpa menghancurkannya (keep-alive, sesi dan halaman
+/// utuh; bar tab tetap tampil sebagai jalan kembali); keluar mode
+/// skill menampilkan lagi tab aktif profil aktif persis seperti
 /// ditinggalkan. Profil aktif tidak pernah berubah di sini.
 #[tauri::command]
 fn set_skill_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: bool) {
     if visible {
-        for profile in store.snapshot() {
-            if let Some(webview) = app.get_webview(&webview_label(&profile.id)) {
-                let _ = webview.hide();
-            }
-            if let Some(webview) = app.get_webview(&popup_label(&profile.id)) {
-                let _ = webview.hide();
-            }
-        }
         set_skill_mode_state(&app, true);
-        emit_popup_state(&app);
+        for profile in store.snapshot() {
+            apply_tab_visibility(&app, &profile.id, false);
+        }
+        emit_tabs_state(&app);
         if let Some(window) = app.get_window(MAIN_LABEL) {
             let _ = window.set_title(skill_window_title(&app));
         }
     } else {
         set_skill_mode_state(&app, false);
         if let Some(id) = active_id(&app) {
-            let (position, size) = content_rect(&app);
-            if let Some(webview) = app.get_webview(&webview_label(&id)) {
-                let _ = webview.set_position(position);
-                let _ = webview.set_size(size);
-                if overlay_mode(&app) {
-                    let _ = webview.hide();
-                } else {
-                    let _ = webview.show();
-                    let _ = webview.set_focus();
-                }
-            }
-            if let Some(webview) = app.get_webview(&popup_label(&id)) {
-                let (position, size) = popup_rect(&app);
-                let _ = webview.set_position(position);
-                let _ = webview.set_size(size);
-                if overlay_mode(&app) {
-                    let _ = webview.hide();
-                } else {
-                    let _ = webview.show();
-                }
-            }
-            emit_popup_state(&app);
+            apply_tab_visibility(&app, &id, !overlay_mode(&app));
+            emit_tabs_state(&app);
             if let Some(profile) = store.snapshot().into_iter().find(|p| p.id == id) {
                 if let Some(window) = app.get_window(MAIN_LABEL) {
                     let _ = window.set_title(&format!("{} — Rustiverse", profile.name));
@@ -2329,11 +2904,12 @@ fn set_skill_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: bool)
 
 /// Tampilkan/sembunyikan modal frontend lokal di atas area konten.
 /// Modal (mis. konfirmasi hapus profil) dirender frontend lokal,
-/// sedangkan webview muse.ai profil aktif adalah webview anak yang
-/// menutupi area konten — tanpa ini modal tertutup webview. Masuk
-/// overlay menyembunyikan webview profil (tetap hidup, tanpa reload);
-/// keluar overlay menampilkannya lagi persis seperti ditinggalkan,
-/// kecuali sedang di halaman Katalog Skill. Profil aktif tidak berubah.
+/// sedangkan webview tab aktif adalah webview anak yang menutupi
+/// area konten — tanpa ini modal tertutup webview. Masuk overlay
+/// menyembunyikan semua webview tab (tetap hidup, tanpa reload);
+/// keluar overlay menampilkan lagi tab aktif persis seperti
+/// ditinggalkan, kecuali sedang di halaman Katalog Skill. Profil
+/// aktif tidak berubah. Fokus tidak dicuri dari modal/sidebar.
 #[tauri::command]
 fn set_overlay_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: bool) {
     *app.state::<OverlayMode>()
@@ -2342,29 +2918,13 @@ fn set_overlay_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: boo
         .expect("kunci mode overlay") = visible;
     if visible {
         for profile in store.snapshot() {
-            if let Some(webview) = app.get_webview(&webview_label(&profile.id)) {
-                let _ = webview.hide();
-            }
-            if let Some(webview) = app.get_webview(&popup_label(&profile.id)) {
-                let _ = webview.hide();
-            }
+            apply_tab_visibility(&app, &profile.id, false);
         }
-        emit_popup_state(&app);
+        emit_tabs_state(&app);
     } else if !skill_mode(&app) {
         if let Some(id) = active_id(&app) {
-            let (position, size) = content_rect(&app);
-            if let Some(webview) = app.get_webview(&webview_label(&id)) {
-                let _ = webview.set_position(position);
-                let _ = webview.set_size(size);
-                let _ = webview.show();
-            }
-            if let Some(webview) = app.get_webview(&popup_label(&id)) {
-                let (position, size) = popup_rect(&app);
-                let _ = webview.set_position(position);
-                let _ = webview.set_size(size);
-                let _ = webview.show();
-            }
-            emit_popup_state(&app);
+            apply_tab_visibility(&app, &id, false);
+            emit_tabs_state(&app);
         }
     }
 }
@@ -2509,12 +3069,10 @@ async fn delete_profile(
         profile
     };
 
-    // Tutup webview anak profil ini sebelum menghapus data sesi.
+    // Tutup semua tab + webview profil ini sebelum menghapus data
+    // sesi. Set tab profil lain tidak disentuh.
     let was_active = active_id(&app).as_deref() == Some(profile.id.as_str());
-    close_popup_for(&app, &profile.id);
-    if let Some(webview) = app.get_webview(&webview_label(&profile.id)) {
-        let _ = webview.close();
-    }
+    close_all_tabs_for(&app, &profile.id);
     if was_active {
         *app.state::<ActiveProfile>()
             .0
@@ -2526,8 +3084,9 @@ async fn delete_profile(
             }
         }
     }
+    emit_tabs_state(&app);
 
-    // Hapus data sesi profil ini. Webview profil + popup sudah
+    // Hapus data sesi profil ini. Semua webview tab sudah
     // ditutup di atas; engine (terutama WebView2 Windows) kadang baru
     // melepas kunci file sesaat sesudahnya, jadi penghapusan di-retry
     // terbatas dengan jeda di luar thread UI. Bila tetap terkunci,
@@ -2615,7 +3174,7 @@ struct ExportResult {
 /// TANPA kredensial (`proxy_export`); sesi login, password, dan
 /// kode/serial supporter tidak pernah ikut. Ditulis Rust (bukan
 /// unduhan blob frontend) karena handler unduhan hanya terpasang di
-/// webview profil/popup, bukan webview utama — file di Downloads
+/// webview tab profil, bukan webview utama — file di Downloads
 /// adalah jalur yang pasti tersimpan di semua OS. Nama file unik,
 /// tidak menimpa ekspor lama.
 #[tauri::command]
@@ -2695,7 +3254,7 @@ fn export_profiles(
 }
 
 /// Simpan zoom satu profil (persisten di profiles.json) dan terapkan
-/// langsung ke webview profil + popup-nya bila hidup. Nilai di luar
+/// langsung ke semua webview tab profil bila hidup. Nilai di luar
 /// 0.5..=2.0 / tidak finite ditolak sebagai 100% oleh
 /// `sanitize_zoom`; yang dikembalikan nilai yang benar-benar dipakai.
 #[tauri::command]
@@ -2718,11 +3277,17 @@ fn set_profile_zoom(
         store.save(&next)?;
         *profiles = next;
     }
-    if let Some(webview) = app.get_webview(&webview_label(&id)) {
-        let _ = webview.set_zoom(zoom);
-    }
-    if let Some(webview) = app.get_webview(&popup_label(&id)) {
-        let _ = webview.set_zoom(zoom);
+    let tab_ids: Vec<u64> = {
+        let tabs_state = app.state::<Tabs>();
+        let tabs = tabs_state.0.lock().expect("kunci tab");
+        tabs.get(&id)
+            .map(|tabs| tabs.tabs.iter().map(|tab| tab.id).collect())
+            .unwrap_or_else(|| vec![MAIN_TAB_ID])
+    };
+    for tab_id in tab_ids {
+        if let Some(webview) = app.get_webview(&tab_label(&id, tab_id)) {
+            let _ = webview.set_zoom(zoom);
+        }
     }
     Ok(zoom)
 }
@@ -2761,12 +3326,12 @@ pub fn run() {
             app.manage(ActiveProfile(Mutex::new(None)));
             app.manage(SkillMode(Mutex::new(false)));
             app.manage(OverlayMode(Mutex::new(false)));
-            app.manage(Popups(Mutex::new(HashMap::new())));
+            app.manage(Tabs(Mutex::new(HashMap::new())));
             app.manage(Downloads(Mutex::new(HashMap::new())));
             app.manage(UiLang(Mutex::new("en".to_string())));
 
-            // Webview profil mengikuti ukuran jendela: sidebar dan
-            // toolbar tetap, area konten yang berubah.
+            // Webview tab mengikuti ukuran jendela: sidebar, toolbar,
+            // dan bar tab tetap, area konten yang berubah.
             if let Some(window) = app.get_window(MAIN_LABEL) {
                 let handle = app.handle().clone();
                 window.on_window_event(move |event| {
@@ -2823,7 +3388,10 @@ pub fn run() {
             open_profile_popup_url,
             delete_profile,
             webview_nav,
-            close_popup,
+            get_tabs,
+            new_tab,
+            activate_tab,
+            close_tab,
             set_skill_mode,
             set_overlay_mode,
             open_external_url,
@@ -3219,7 +3787,7 @@ mod tests {
         ] {
             assert!(parse_popup_marker(&text.parse().unwrap()).is_none(), "{text}");
         }
-        // Close tanpa token = window.close() halaman popup sendiri.
+        // Close tanpa token = window.close() halaman tab ekstra sendiri.
         let marker: tauri::Url = "https://popup-close.rustiverse.invalid/".parse().unwrap();
         match parse_popup_marker(&marker) {
             Some(PopupMarker::Close { token }) => assert_eq!(token, None),
@@ -3232,6 +3800,153 @@ mod tests {
             Some(PopupMarker::Close { token }) => assert_eq!(token.as_deref(), Some("rvabc123")),
             _ => panic!("penanda close bertoken harus terbaca"),
         }
+    }
+
+    fn extra_tab(url: &str, opener: Option<u64>, token: Option<&str>) -> TabState {
+        TabState {
+            id: 0,
+            url: url.to_string(),
+            armed: !url.starts_with("https://muse.ai"),
+            from_main: false,
+            initial_url: url.to_string(),
+            loaded: false,
+            open_token: token.map(str::to_string),
+            opener_tab_id: opener,
+            last_used_seq: 0,
+            creating: false,
+            generation: 0,
+        }
+    }
+
+    #[test]
+    fn tabs_start_with_unclosable_main() {
+        let mut tabs = ProfileTabs::new();
+        assert_eq!(tabs.tabs.len(), 1);
+        assert_eq!(tabs.active_tab_id, MAIN_TAB_ID);
+        assert!(tabs.tab(MAIN_TAB_ID).unwrap().is_main());
+        assert!(tabs.close_tab(MAIN_TAB_ID, None).is_none());
+        assert_eq!(tabs.tabs.len(), 1);
+    }
+
+    #[test]
+    fn tabs_add_activate_and_close_neighbor() {
+        let mut tabs = ProfileTabs::new();
+        let (a, evicted) = tabs.add_tab(
+            extra_tab("https://example.com/a", Some(MAIN_TAB_ID), None),
+            Some(MAIN_TAB_ID),
+        );
+        assert!(evicted.is_none());
+        let (b, _) = tabs.add_tab(extra_tab("https://example.com/b", Some(a), None), Some(a));
+        let (c, _) = tabs.add_tab(
+            extra_tab("https://muse.ai", Some(MAIN_TAB_ID), None),
+            Some(MAIN_TAB_ID),
+        );
+        assert_eq!((a, b, c), (1, 2, 3));
+        assert_eq!(tabs.active_tab_id, c);
+        // Aktivasi tab lama tidak mengubah urutan tampil.
+        assert!(tabs.activate(a));
+        assert_eq!(
+            tabs.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+            vec![MAIN_TAB_ID, a, b, c]
+        );
+        assert!(!tabs.activate(999));
+        // Tutup tab non-aktif: tab aktif tidak berubah.
+        assert_eq!(tabs.close_tab(c, None).unwrap().id, c);
+        assert_eq!(tabs.active_tab_id, a);
+        // Tutup tab aktif tanpa preferensi: tetangga sebelumnya.
+        assert_eq!(tabs.close_tab(a, None).unwrap().id, a);
+        assert_eq!(tabs.active_tab_id, MAIN_TAB_ID);
+        // Preferensi opener menang atas tetangga.
+        assert!(tabs.activate(b));
+        let (d, _) = tabs.add_tab(
+            extra_tab("https://example.com/d", Some(MAIN_TAB_ID), None),
+            Some(MAIN_TAB_ID),
+        );
+        assert_eq!(tabs.close_tab(d, Some(MAIN_TAB_ID)).unwrap().id, d);
+        assert_eq!(tabs.active_tab_id, MAIN_TAB_ID);
+        // Id tidak pernah dipakai ulang.
+        let (e, _) = tabs.add_tab(
+            extra_tab("https://example.com/e", Some(MAIN_TAB_ID), None),
+            Some(MAIN_TAB_ID),
+        );
+        assert_eq!(e, 5);
+    }
+
+    #[test]
+    fn tabs_cap_evicts_oldest_inactive_not_main_active_or_opener() {
+        let mut tabs = ProfileTabs::new();
+        let mut ids = Vec::new();
+        for n in 0..(MAX_TABS_PER_PROFILE - 1) {
+            let (id, evicted) = tabs.add_tab(
+                extra_tab(&format!("https://example.com/{n}"), Some(MAIN_TAB_ID), None),
+                Some(MAIN_TAB_ID),
+            );
+            assert!(evicted.is_none());
+            ids.push(id);
+        }
+        assert_eq!(tabs.tabs.len(), MAX_TABS_PER_PROFILE);
+        // Tab ekstra tertua (ids[0]) dipakai lagi -> bukan korban;
+        // ids[1] yang paling lama tidak dipakai jadi korban, walau
+        // tab aktif saat membuka adalah ids terakhir.
+        assert!(tabs.activate(ids[0]));
+        assert!(tabs.activate(*ids.last().unwrap()));
+        let (new_id, evicted) = tabs.add_tab(
+            extra_tab("https://example.com/new", Some(MAIN_TAB_ID), None),
+            Some(MAIN_TAB_ID),
+        );
+        assert_eq!(evicted.unwrap().id, ids[1]);
+        assert_eq!(tabs.tabs.len(), MAX_TABS_PER_PROFILE);
+        assert_eq!(tabs.active_tab_id, new_id);
+        assert!(tabs.tab(MAIN_TAB_ID).is_some());
+        assert!(tabs.tab(ids[0]).is_some());
+        // Opener dilindungi walau paling lama tidak dipakai:
+        // aktifkan semua kecuali ids[0] secara bergiliran supaya
+        // ids[0] tertua, lalu buka tab bersarang darinya.
+        for id in tabs
+            .tabs
+            .iter()
+            .map(|tab| tab.id)
+            .filter(|id| *id != ids[0] && *id != MAIN_TAB_ID)
+            .collect::<Vec<_>>()
+        {
+            assert!(tabs.activate(id));
+        }
+        let (_, evicted) = tabs.add_tab(
+            extra_tab("https://example.com/nested", Some(ids[0]), None),
+            Some(ids[0]),
+        );
+        assert_ne!(evicted.unwrap().id, ids[0]);
+        assert!(tabs.tab(ids[0]).is_some());
+        assert_eq!(tabs.tabs.len(), MAX_TABS_PER_PROFILE);
+    }
+
+    #[test]
+    fn tabs_token_owns_exactly_one_tab() {
+        let mut tabs = ProfileTabs::new();
+        let (a, _) = tabs.add_tab(
+            extra_tab(
+                "https://accounts.example.com/auth",
+                Some(MAIN_TAB_ID),
+                Some("rvtokena"),
+            ),
+            Some(MAIN_TAB_ID),
+        );
+        let (b, _) = tabs.add_tab(
+            extra_tab(
+                "https://accounts.example.com/auth",
+                Some(MAIN_TAB_ID),
+                Some("rvtokenb"),
+            ),
+            Some(MAIN_TAB_ID),
+        );
+        assert_eq!(tabs.find_by_token("rvtokena"), Some(a));
+        assert_eq!(tabs.find_by_token("rvtokenb"), Some(b));
+        assert_eq!(tabs.find_by_token("rvtidakada"), None);
+        // Tab token yang ditutup tidak ditemukan lagi: location
+        // berikutnya jendela palsu itu tidak menghidupkan tab.
+        assert!(tabs.close_tab(a, Some(MAIN_TAB_ID)).is_some());
+        assert_eq!(tabs.find_by_token("rvtokena"), None);
+        assert_eq!(tabs.find_by_token("rvtokenb"), Some(b));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 /* Orbit bengkel — token sama dengan docs/design.md, APK, dan website.
-   Layout satu jendela: sidebar 300px + toolbar konten 48px. Angka ini
-   harus sama dengan SIDEBAR_WIDTH / TOOLBAR_HEIGHT di src-tauri, karena
+   Layout satu jendela: sidebar 300px + toolbar konten 48px + bar tab 40px. Angka ini
+   harus sama dengan SIDEBAR_WIDTH / TOOLBAR_HEIGHT / TAB_BAR_HEIGHT
+   di src-tauri, karena
    webview profil anak diposisikan Rust tepat di area konten kanan.
    v1.0 empat tema shell (hanya frontend lokal; muse.ai tidak
    diubah): pine (default, palet lama, konten mengikuti
@@ -12,6 +13,7 @@
 :root {
   --sidebar-width: 300px;
   --toolbar-height: 48px;
+  --tab-bar-height: 40px;
 }
 /* Pine (default): sidebar pinus gelap + konten kertas terang/gelap
    mengikuti sistem, persis palet sebelum v1.0. */
@@ -53,7 +55,6 @@
   --notice-border: rgba(126, 211, 178, .55);
   --toast-failed-bg: rgba(199, 91, 57, .16);
   --toast-failed-border: rgba(199, 91, 57, .65);
-  --popup-bg: #10201c; --popup-text: #f4efe6; --popup-border: #a84a2d;
   --dot-off: rgba(244, 239, 230, .25);
   --focus: #a84a2d; --btn-border: #10201c;
   --scrollbar: rgba(126, 211, 178, .4);
@@ -108,7 +109,6 @@
   --notice-border: rgba(154, 63, 34, .45);
   --toast-failed-bg: rgba(154, 63, 34, .14);
   --toast-failed-border: #9a3f22;
-  --popup-bg: #efd3a7; --popup-text: #3a2313; --popup-border: #9a3f22;
   --dot-off: rgba(58, 35, 19, .25);
   --focus: #9a3f22; --btn-border: #d8b98c;
   --scrollbar: rgba(154, 63, 34, .4);
@@ -149,7 +149,6 @@
   --notice-border: rgba(77, 227, 255, .45);
   --toast-failed-bg: rgba(255, 158, 87, .14);
   --toast-failed-border: #ff9e57;
-  --popup-bg: #0a0620; --popup-text: #f1eeff; --popup-border: #6d4de0;
   --dot-off: rgba(241, 238, 255, .25);
   --focus: #4de3ff; --btn-border: #3d3478;
   --scrollbar: rgba(77, 227, 255, .4);
@@ -190,7 +189,6 @@
   --notice-border: rgba(182, 240, 156, .45);
   --toast-failed-bg: rgba(255, 107, 87, .14);
   --toast-failed-border: #ff6b57;
-  --popup-bg: #000000; --popup-text: #f5f5f5; --popup-border: #b6f09c;
   --dot-off: rgba(245, 245, 245, .25);
   --focus: #b6f09c; --btn-border: #383838;
   --scrollbar: rgba(255, 255, 255, .35);
@@ -409,34 +407,106 @@ button:focus-visible, input:focus-visible {
 .tool.wide { padding: 0 .8rem; font-size: .88rem; font-weight: 700; }
 .tool:hover { border-color: var(--accent); color: var(--accent-deep); }
 .active-name { color: var(--accent-deep); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Bar tab popup: tinggi 40px, harus sama dengan POPUP_BAR_HEIGHT di Rust. */
-.popup-bar {
-  height: 40px;
+/* Bar tab per profil: selalu tampil, tinggi harus sama dengan
+   TAB_BAR_HEIGHT di Rust (webview anak digeser turun sebesar ini).
+   Warna dari token tema yang sama di 4 tema: bar di atas --paper,
+   tab aktif --surface + garis aksen, tab lain transparan/muted. */
+.tab-bar {
+  height: var(--tab-bar-height);
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: .3rem;
+  padding: .3rem .5rem 0;
+  background: var(--paper);
+  border-bottom: 1px solid var(--border);
+}
+.tab-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: .3rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.tab-list::-webkit-scrollbar { height: 4px; }
+.tab-list::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 2px; }
+.tab {
   flex: none;
   display: flex;
   align-items: center;
-  gap: .55rem;
-  padding: 0 .8rem;
-  background: var(--popup-bg);
-  color: var(--popup-text);
-  border-bottom: 2px solid var(--popup-border);
+  max-width: 210px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: calc(var(--radius) / 2) calc(var(--radius) / 2) 0 0;
+  color: var(--muted);
 }
-.popup-bar[hidden] { display: none; }
-.popup-dot {
-  width: .55rem; height: .55rem; border-radius: 50%;
-  background: var(--popup-border); flex: none;
+.tab:hover { background: var(--surface); color: var(--text); }
+.tab.active {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: inset 0 3px 0 var(--accent);
+  font-weight: 700;
 }
-.popup-label { font-size: .68rem; letter-spacing: .12em; opacity: .75; }
-.popup-domain {
-  font-weight: 700; font-size: .92rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.tab-label {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .86rem;
+  font-weight: inherit;
+  text-align: left;
+  padding: 0 .25rem 0 .65rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
-.popup-hint { font-size: .78rem; opacity: .7; white-space: nowrap; }
-.popup-close {
-  background: transparent; color: var(--popup-text); border-color: var(--search-border);
-  min-width: 2rem; height: 2rem; font-size: .95rem;
+.tab-label:focus-visible, .tab-close:focus-visible, .tab-new:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
-.popup-close:hover { border-color: var(--popup-border); color: var(--low); }
+.tab-close {
+  flex: none;
+  width: 1.55rem; height: 1.55rem;
+  margin-right: .3rem;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: .78rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.tab-close:hover { background: var(--paper); color: var(--low); }
+.tab-new {
+  flex: none;
+  align-self: center;
+  width: 2rem; height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.tab-new:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-deep); }
+.tab-new:disabled { opacity: .45; cursor: default; }
+.tab-empty {
+  align-self: center;
+  color: var(--muted);
+  font-size: .84rem;
+  white-space: nowrap;
+}
 .empty {
   flex: 1;
   display: flex;

@@ -29,8 +29,16 @@
 // Tambahan lokal belum rilis: cek update GitHub sopan (cache 24 jam,
 // gagal diam, tanpa auto-install), ekspor/impor profil+pengaturan
 // JSON (proxy tanpa kredensial, tanpa sesi/kode supporter), zoom
-// per profil persisten di profiles.json (popup mengikuti pemilik),
+// per profil persisten di profiles.json (semua tab mengikuti pemilik),
 // dan modal supporter sadar tier (Unlimited: tanpa form kode).
+// Tab per profil: bar tab selalu tampil di bawah toolbar; tab
+// pertama muse.ai tidak bisa ditutup, tab ekstra (link eksternal,
+// popup konektor/OAuth, tombol +/Ctrl+T) milik profil yang sama dan
+// hidup tanpa reload saat pindah tab/profil. Rust sumber kebenaran
+// state tab (event tabs-changed); frontend hanya render + shortcut.
+// Shortcut tab hanya tertangkap saat fokus di shell (sidebar/
+// toolbar/bar tab/halaman lokal) — di dalam webview anak tombol
+// + dan ✕ di bar tab adalah jalur yang selalu bisa diklik.
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
@@ -49,7 +57,7 @@ const THEMES = ["pine", "warm-paper", "midnight-violet", "mono-ink"];
 // asli, jadi tidak ada tombol Ko-fi di UI sampai linknya ada.
 const SUPPORTER_SAWERIA_URL = "https://saweria.co/whyudontteachme";
 const SUPPORTER_TELEGRAM_URL = "https://t.me/btwpay_id";
-// Tujuan tab popup "Tes IP" modal rute; allowlist persisnya
+// Tujuan tab "Tes IP" modal rute; allowlist persisnya
 // divalidasi ulang di Rust (open_profile_popup_url), frontend
 // tidak bisa membuka alamat bebas di sesi profil.
 const TEST_IP_URL = "https://ipapi.co/json/";
@@ -240,6 +248,40 @@ function planImport(existingNames, importProfiles, currentCount, limit) {
   }
   return { planned, renamed, skippedLimit };
 }
+// Label ringkas tab dari domain + path URL: "muse.ai" untuk tab
+// utama, "accounts.google.com/o/oauth2…" untuk tab ekstra. Tooltip
+// tab tetap URL utuh. Fungsi murni (disimulasikan di node).
+function tabLabel(tab) {
+  if (!tab || tab.is_main) return "muse.ai";
+  const domain = typeof tab.domain === "string" && tab.domain ? tab.domain : "";
+  let path = "";
+  try {
+    path = new URL(tab.url).pathname || "";
+  } catch {
+    path = "";
+  }
+  if (!domain) return path || "tab";
+  return path && path !== "/" ? `${domain}${path}` : domain;
+}
+
+// Id tab berikutnya untuk Ctrl+Tab / Ctrl+Shift+Tab (memutar).
+// Null bila tidak ada tab / tab aktif tidak dikenal.
+function nextTabId(tabs, activeId, direction) {
+  if (!Array.isArray(tabs) || !tabs.length) return null;
+  const index = tabs.findIndex((tab) => tab.id === activeId);
+  if (index < 0) return null;
+  const step = direction < 0 ? -1 : 1;
+  return tabs[(index + step + tabs.length) % tabs.length].id;
+}
+
+// Id tab untuk Ctrl+1..9: 1-8 sesuai urutan, 9 = tab terakhir
+// (konvensi browser; maks 8 tab/profil jadi tidak ada tab ke-9).
+function tabIdForJump(tabs, digit) {
+  if (!Array.isArray(tabs) || !tabs.length) return null;
+  if (digit === 9) return tabs[tabs.length - 1].id;
+  const tab = tabs[digit - 1];
+  return tab ? tab.id : null;
+}
 // [pure-helpers-end]
 
 // ---------- Dwibahasa EN (default) / ID ----------
@@ -267,9 +309,13 @@ const STRINGS = {
     navHomeTitle: "Go to muse.ai",
     backToProfile: "‹ Back to profile",
     backToProfileTitle: "Back to the Muse profile",
-    popupTab: "POPUP TAB",
-    popupHint: "once connected, this tab closes itself",
-    popupClose: "Close popup tab",
+    tabListAria: "Profile tabs",
+    tabNewTitle: "New tab (Ctrl+T)",
+    tabNewLimitTitle: "New tab (Ctrl+T) — up to 8 tabs per profile; the oldest inactive tab closes",
+    tabCloseTitle: "Close tab {label} (Ctrl+W)",
+    tabMainTitle: "Main muse.ai tab — always open",
+    tabNoProfile: "No profile open",
+    tabAria: "Tab {label}",
     downloadStarted: "Downloading {file}…",
     downloadSaved: "Saved to Downloads: {file}",
     downloadFailed: "Download failed: {file}",
@@ -464,7 +510,7 @@ custom skill with license and source attribution.`,
     routeTitle: "Route & proxy for profile {name}",
     routeKicker: "Route & proxy",
     routeDialogTitle: `{name} — route & proxy`,
-    routeDialogSub: `Set this profile's proxy route. Leave it empty for a direct connection (the default). "Test IP" opens ipapi.co in this profile's popup tab so you can see which IP and country it exits from.`,
+    routeDialogSub: `Set this profile's proxy route. Leave it empty for a direct connection (the default). "Test IP" opens ipapi.co in a new tab of this profile so you can see which IP and country it exits from.`,
     routeLabel: "Route · default: no proxy",
     proxyLabelLabel: "Label",
     proxyLabelPlaceholder: "VPN US",
@@ -482,7 +528,7 @@ custom skill with license and source attribution.`,
     errProxyPort: "proxy port is required (example: proxy.example:1080)",
     errProxyExtra: "proxy URL must not contain a path, query, or fragment",
     errProxyMasked: "that proxy still contains the masked password; type the full proxy or leave it unchanged",
-    errPopupUrlRejected: "that popup address is not allowed",
+    errPopupUrlRejected: "that tab address is not allowed",
     errDataDir: "failed to create the data folder ({detail})",
     errWriteProfiles: "failed to write the profile list ({detail})",
     errSaveProfile: "failed to save the profile ({detail})",
@@ -579,9 +625,13 @@ custom skill with license and source attribution.`,
     navHomeTitle: "Pulang ke muse.ai",
     backToProfile: "‹ Kembali ke profil",
     backToProfileTitle: "Kembali ke profil Muse",
-    popupTab: "TAB POPUP",
-    popupHint: "selesai connect, tab ini tertutup sendiri",
-    popupClose: "Tutup tab popup",
+    tabListAria: "Tab profil",
+    tabNewTitle: "Tab baru (Ctrl+T)",
+    tabNewLimitTitle: "Tab baru (Ctrl+T) — maks 8 tab per profil; tab non-aktif tertua ditutup",
+    tabCloseTitle: "Tutup tab {label} (Ctrl+W)",
+    tabMainTitle: "Tab utama muse.ai — selalu terbuka",
+    tabNoProfile: "Belum ada profil terbuka",
+    tabAria: "Tab {label}",
     downloadStarted: "Mengunduh {file}…",
     downloadSaved: "Tersimpan di Downloads: {file}",
     downloadFailed: "Unduhan gagal: {file}",
@@ -775,7 +825,7 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     routeTitle: "Rute & proxy profil {name}",
     routeKicker: "Rute & proxy",
     routeDialogTitle: `{name} — rute & proxy`,
-    routeDialogSub: `Atur rute proxy profil ini. Kosongkan untuk koneksi langsung (default). "Tes IP" membuka ipapi.co di tab popup profil ini supaya kamu bisa lihat IP dan negara keluarnya.`,
+    routeDialogSub: `Atur rute proxy profil ini. Kosongkan untuk koneksi langsung (default). "Tes IP" membuka ipapi.co di tab baru profil ini supaya kamu bisa lihat IP dan negara keluarnya.`,
     routeLabel: "Rute · default: tanpa proxy",
     proxyLabelLabel: "Label",
     proxyLabelPlaceholder: "VPN US",
@@ -793,7 +843,7 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     errProxyPort: "port proxy wajib diisi (contoh: proxy.example:1080)",
     errProxyExtra: "URL proxy tidak boleh memuat path, query, atau fragment",
     errProxyMasked: "proxy itu masih memuat password tersamar; ketik proxy utuh atau biarkan apa adanya",
-    errPopupUrlRejected: "alamat popup itu tidak diizinkan",
+    errPopupUrlRejected: "alamat tab itu tidak diizinkan",
     errDataDir: "gagal membuat folder data ({detail})",
     errWriteProfiles: "gagal menulis daftar profil ({detail})",
     errSaveProfile: "gagal menyimpan profil ({detail})",
@@ -985,8 +1035,8 @@ const deleteDialog = document.getElementById("delete-dialog");
 const renameDialog = document.getElementById("rename-dialog");
 const communityDialog = document.getElementById("community-dialog");
 const copyDialog = document.getElementById("copy-dialog");
-const popupBarEl = document.getElementById("popup-bar");
-const popupDomainEl = document.getElementById("popup-domain");
+const tabListEl = document.getElementById("tab-list");
+const tabNewEl = document.getElementById("tab-new");
 const profileSearchEl = document.getElementById("profile-search");
 const routeDialog = document.getElementById("route-dialog");
 const supporterDialog = document.getElementById("supporter-dialog");
@@ -999,6 +1049,7 @@ const quickAddEl = document.getElementById("quick-add");
 const quickOpenEl = document.getElementById("quick-open");
 
 let profiles = [];
+let tabState = null; // { profile_id, active_tab_id, tabs[] } profil aktif dari Rust
 let skillMode = false; // halaman lokal tampil (Rust menyembunyikan webview)
 let localPage = null; // "skill" | "community" | null
 let discussions = null; // { categories, discussions, fetchedAt, fromCache }
@@ -1259,6 +1310,109 @@ async function refresh() {
     showError(() => backendErrorText(e));
   }
 }
+
+// ---------- Bar tab per profil ----------
+// Rust mengirim state tab profil aktif { profile_id, active_tab_id,
+// tabs: [{ id, url, domain, is_main, active }] } lewat event
+// tabs-changed (dan command get_tabs untuk muat awal). Bar selalu
+// tampil; di halaman Skill/Komunitas tab tetap terlihat dan klik
+// tab kembali ke profil itu. Tab utama muse.ai tanpa tombol ✕.
+function renderTabs() {
+  const tabs = tabState && Array.isArray(tabState.tabs) ? tabState.tabs : [];
+  const active = activeProfile();
+  tabNewEl.disabled = !active;
+  const newTitle = t(tabs.length >= 8 ? "tabNewLimitTitle" : "tabNewTitle");
+  tabNewEl.title = newTitle;
+  tabNewEl.setAttribute("aria-label", newTitle);
+  if (!tabs.length) {
+    const empty = document.createElement("span");
+    empty.className = "tab-empty";
+    empty.textContent = t("tabNoProfile");
+    tabListEl.replaceChildren(empty);
+    return;
+  }
+  tabListEl.replaceChildren(...tabs.map((tab) => {
+    const label = tabLabel(tab);
+    const el = document.createElement("div");
+    el.className = "tab" + (tab.active ? " active" : "");
+    el.setAttribute("role", "tab");
+    el.setAttribute("aria-selected", tab.active ? "true" : "false");
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "tab-label";
+    main.textContent = label;
+    main.title = tab.is_main ? `${t("tabMainTitle")}\n${tab.url}` : tab.url;
+    main.setAttribute("aria-label", t("tabAria", { label }));
+    main.addEventListener("click", () => activateTab(tab.id));
+    el.append(main);
+    if (!tab.is_main) {
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "tab-close";
+      close.textContent = "✕";
+      close.title = t("tabCloseTitle", { label });
+      close.setAttribute("aria-label", t("tabCloseTitle", { label }));
+      close.addEventListener("click", (event) => {
+        event.stopPropagation();
+        closeTab(tab.id);
+      });
+      el.append(close);
+    }
+    return el;
+  }));
+  // Gulir tab aktif ke pandangan hanya saat tab aktif berganti,
+  // supaya update URL tab latar tidak menarik scroll bar tab.
+  if (tabState.active_tab_id !== renderTabs.lastActiveId) {
+    renderTabs.lastActiveId = tabState.active_tab_id;
+    const activeEl = tabListEl.querySelector(".tab.active");
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+}
+
+async function activateTab(tabId) {
+  if (tabId == null) return;
+  try {
+    await invoke("activate_tab", { tabId });
+  } catch (e) {
+    showError(() => backendErrorText(e));
+  }
+}
+
+async function closeTab(tabId) {
+  if (tabId == null) return;
+  try {
+    await invoke("close_tab", { tabId });
+  } catch (e) {
+    showError(() => backendErrorText(e));
+  }
+}
+
+async function newTab() {
+  if (!activeProfile()) return;
+  try {
+    await invoke("new_tab");
+  } catch (e) {
+    showError(() => backendErrorText(e));
+  }
+}
+
+tabNewEl.addEventListener("click", newTab);
+
+// Klik tengah tab ekstra = tutup (konvensi browser), bila event-nya
+// sampai ke shell.
+tabListEl.addEventListener("auxclick", (event) => {
+  if (event.button !== 1) return;
+  const tabEl = event.target.closest(".tab");
+  if (!tabEl || !tabState) return;
+  const index = [...tabListEl.children].indexOf(tabEl);
+  const tab = tabState.tabs[index];
+  if (tab && !tab.is_main) {
+    event.preventDefault();
+    closeTab(tab.id);
+  }
+});
 
 // Warna avatar: pine memakai warna deterministik dari core Rust
 // (--avatar-bg), tema lain palet avatar mockup lewat kelas av1-av5
@@ -1567,6 +1721,47 @@ document.addEventListener("keydown", (event) => {
     else openQuick();
     return;
   }
+  // Shortcut tab: Ctrl/Cmd+T tab baru, Ctrl/Cmd+W tutup tab aktif
+  // (tab utama tidak bisa ditutup), Ctrl+Tab / Ctrl+Shift+Tab
+  // pindah tab, Ctrl/Cmd+1..9 lompat (9 = tab terakhir). Hanya
+  // tertangkap saat fokus di shell; di dalam webview anak tidak
+  // sampai ke sini, tombol + dan ✕ bar tab selalu bisa diklik.
+  // Saat mengetik di input shell, T/W/angka dibiarkan untuk input.
+  if (!quickOpen && !document.querySelector("dialog[open]")
+      && activeProfile() && tabState && tabState.tabs.length) {
+    const typing = event.target && (
+      event.target.isContentEditable
+      || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName));
+    if (event.ctrlKey && !event.metaKey && !event.altKey
+        && event.key === "Tab") {
+      event.preventDefault();
+      activateTab(nextTabId(
+        tabState.tabs, tabState.active_tab_id, event.shiftKey ? -1 : 1));
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !typing) {
+      const key = event.key.toLowerCase();
+      if (key === "t") {
+        event.preventDefault();
+        newTab();
+        return;
+      }
+      if (key === "w") {
+        const active = tabState.tabs.find(
+          (tab) => tab.id === tabState.active_tab_id);
+        if (active && !active.is_main) {
+          event.preventDefault();
+          closeTab(active.id);
+        }
+        return;
+      }
+      if (/^[1-9]$/.test(event.key)) {
+        event.preventDefault();
+        activateTab(tabIdForJump(tabState.tabs, Number(event.key)));
+        return;
+      }
+    }
+  }
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !quickOpen) {
     const active = activeProfile();
     if (active && !skillMode && ["+", "=", "-", "_", "0"].includes(event.key)) {
@@ -1750,7 +1945,7 @@ document.getElementById("rename-form").addEventListener("submit", async (event) 
 // diterima frontend): dibiarkan apa adanya = proxy lama
 // dipertahankan, dikosongkan = koneksi langsung, diketik utuh =
 // proxy baru. "Tes IP" menyimpan dulu bila form berubah, lalu
-// membuka tab popup profil ini (allowlist URL divalidasi Rust).
+// membuka tab baru profil ini (allowlist URL divalidasi Rust).
 
 const proxyUrlEl = document.getElementById("proxy-url");
 const proxyLabelEl = document.getElementById("proxy-label");
@@ -1845,7 +2040,7 @@ document.getElementById("route-form").addEventListener("submit", async (event) =
 });
 
 // Tes IP: simpan dulu bila form berubah (supaya yang dites jalur
-// terbarunya), tutup modal, lalu tab popup profil ini.
+// terbarunya), tutup modal, lalu tab baru profil ini.
 async function openRoutePopup(url) {
   const profile = pendingRoute;
   if (!profile) return;
@@ -2300,7 +2495,7 @@ importFileEl.addEventListener("change", async () => {
 
 // ---------- Zoom per profil ----------
 // Nilai persisten di profiles.json lewat set_profile_zoom (Rust
-// menerapkan ke webview profil + popup-nya). Langkah 10%, rentang
+// menerapkan ke semua webview tab profil). Langkah 10%, rentang
 // 50–200%. Shortcut Ctrl/Cmd +/−/0 hanya saat fokus di shell
 // (sama seperti Ctrl+K); di dalam chat muse.ai tombol toolbar
 // adalah jalur yang selalu bisa diklik.
@@ -2423,6 +2618,7 @@ function applyModeUi() {
         ? `${active.name} · ${routeLabel(active)}`
         : "";
   renderZoom();
+  renderTabs();
 }
 
 async function setSkillMode(visible, page = "skill") {
@@ -2486,7 +2682,7 @@ listen("skill-mode-changed", (event) => {
 // Deep link dari website / aktivasi profil dari Rust memperbarui sidebar.
 listen("profiles-changed", refresh);
 
-// Profil gagal dibuat ulang di latar (proxy berubah) / popup gagal:
+// Profil gagal dibuat ulang di latar (proxy berubah) / tab gagal:
 // tampilkan error yang sama dengan tombol Edit rute, UI tetap hidup.
 listen("profile-open-failed", (event) => {
   const payload = event.payload || {};
@@ -2496,14 +2692,11 @@ listen("profile-open-failed", (event) => {
   refresh();
 });
 
-// Tab popup profil aktif: Rust mengirim { profile_id, url, domain }
-// atau null. Bar hanya label + tombol tutup; webview popup-nya sendiri
-// ditempel Rust di bawah bar ini.
-listen("popup-changed", (event) => {
-  const popup = event.payload;
-  popupBarEl.hidden = !popup;
-  popupDomainEl.textContent = popup ? popup.domain || popup.url : "";
-  popupDomainEl.title = popup ? popup.url : "";
+// State tab profil aktif dari Rust (sumber kebenaran): render ulang
+// bar tab apa adanya. Payload null = belum ada profil aktif.
+listen("tabs-changed", (event) => {
+  tabState = event.payload || null;
+  renderTabs();
 });
 
 // Toast unduhan: Rust mengirim { state, file } hanya ke frontend
@@ -2542,14 +2735,6 @@ listen("download-changed", (event) => {
     downloadToastHandle = showToast(kind, render, { timeout });
   }
   downloadToastHandle.el.title = payload.file;
-});
-
-document.getElementById("popup-close").addEventListener("click", async () => {
-  try {
-    await invoke("close_popup");
-  } catch (e) {
-    showError(() => backendErrorText(e));
-  }
 });
 
 // ---------- Katalog: fetch, cache, validasi ----------
@@ -3239,7 +3424,7 @@ askFormEl.addEventListener("submit", async (event) => {
 
 // ---------- Terapkan bahasa ----------
 // Hanya frontend lokal yang di-render ulang: webview profil (sesi,
-// halaman Muse, popup) tidak disentuh sama sekali, jadi ganti
+// halaman Muse, tab) tidak disentuh sama sekali, jadi ganti
 // bahasa tidak me-reload apa pun. Rust hanya diberi tahu supaya
 // judul jendela halaman katalog ikut bahasa.
 
@@ -3462,6 +3647,7 @@ function applyLanguage() {
   renderSupporterMessage();
   renderUpdateBanner();
   renderZoom();
+  renderTabs();
   if (pendingDelete) {
     document.getElementById("delete-title").textContent =
       t("deleteDialogTitle", { name: pendingDelete.name });
@@ -3508,7 +3694,7 @@ document.getElementById("lang-id").addEventListener("click", () => setLanguage("
 
 // ---------- Tema shell ----------
 // Hanya frontend lokal yang berubah (data-theme di <html> + CSS
-// variables): webview profil/popup tidak disentuh, jadi ganti tema
+// variables): webview tab profil tidak disentuh, jadi ganti tema
 // tidak me-reload muse.ai dan sesi tetap utuh. Pilihan persisten
 // di localStorage rustiverse.theme; default pine.
 const THEME_NAME_KEYS = {
@@ -3556,5 +3742,8 @@ for (const btn of document.querySelectorAll("[data-theme-choice]")) {
 applyTheme();
 applyLanguage();
 invoke("set_language", { lang }).catch(() => {});
+invoke("get_tabs")
+  .then((state) => { tabState = state || null; renderTabs(); })
+  .catch(() => {});
 refresh();
 checkForUpdate();

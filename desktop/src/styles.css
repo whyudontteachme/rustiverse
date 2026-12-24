@@ -1587,14 +1587,58 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
 .profile-sort { display:flex; align-items:center; gap:.5rem; color:var(--sidebar-muted); font-size:.8rem; font-weight:700; }
 .profile-sort select { flex:1; min-width:0; border:1px solid var(--search-border); border-radius:var(--radius); background:var(--search-bg); color:var(--sidebar-text); font:inherit; padding:.38rem .5rem; }
 .profile-sort select:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
-.row.drag-over, .team-card.drag-over { outline:2px dashed var(--accent-soft); outline-offset:-3px; }
-.row.dragging, .team-card.dragging { opacity:.55; }
-.row-drag, .row-pin, .team-pin {
+/* Pointer drag urutan profil: handle besar di kiri baris/kartu,
+   ghost mengikuti pointer, garis sisip fixed di atas segalanya. */
+.row-pin, .team-pin {
   flex:none; width:1.65rem; height:1.75rem; border:0; border-radius:var(--radius);
   background:none; color:var(--sidebar-muted); font:inherit; cursor:pointer; padding:0;
 }
-.row-drag { cursor:grab; letter-spacing:-.18em; }
-.row-drag:active { cursor:grabbing; }
+.profile-drag-handle {
+  flex:none; border:0; border-radius:var(--radius); background:none;
+  font:inherit; padding:0; cursor:grab; touch-action:none;
+  user-select:none; -webkit-user-select:none;
+  display:grid; place-items:center; letter-spacing:-.18em;
+}
+.profile-drag-handle:active { cursor:grabbing; }
+.profile-drag-handle.drag-disabled { opacity:.35; cursor:pointer; }
+.row-drag {
+  width:1.9rem; align-self:stretch; min-height:2.75rem;
+  color:var(--sidebar-muted); font-size:1.05rem;
+}
+.team-drag {
+  width:2.25rem; height:2.25rem; color:var(--muted); font-size:1.1rem;
+}
+.team-drag:hover { color:var(--accent-ink); background:var(--accent); }
+body.profile-dragging { cursor:grabbing; user-select:none; -webkit-user-select:none; }
+body.profile-dragging .profile-drag-handle { cursor:grabbing; }
+.dragging-source { opacity:.35; outline:2px dashed var(--accent-soft); outline-offset:-3px; }
+.profile-drag-ghost {
+  position:fixed; left:0; top:0; z-index:200; margin:0;
+  pointer-events:none; opacity:.97;
+  box-shadow:0 14px 34px rgba(0,0,0,.45);
+  outline:2px solid var(--accent-soft); outline-offset:-2px;
+  will-change:transform;
+}
+.row.profile-drag-ghost { background:var(--sidebar-bg); color:var(--sidebar-text); }
+.team-card.profile-drag-ghost { background:var(--surface); color:var(--text); }
+.profile-drag-ghost.blocked { outline-color:var(--danger); }
+.profile-drop-indicator {
+  position:fixed; z-index:199; pointer-events:none;
+  background:var(--accent-soft); border-radius:999px;
+  box-shadow:0 0 0 1px rgba(0,0,0,.35), 0 0 10px var(--accent-soft);
+}
+.profile-drop-indicator.blocked { background:var(--danger); box-shadow:0 0 0 1px rgba(0,0,0,.35), 0 0 10px var(--danger); }
+.profile-drag-status {
+  position:fixed; z-index:201; pointer-events:none; max-width:22rem;
+  padding:.4rem .65rem; border-radius:var(--radius);
+  border:1px solid var(--danger); background:var(--surface);
+  color:var(--danger); font-size:.8rem; font-weight:700; line-height:1.35;
+  box-shadow:0 10px 24px rgba(0,0,0,.4);
+}
+.rename-move { display:flex; gap:.5rem; }
+.rename-move .btn { flex:1; }
+.rename-move .btn:disabled { opacity:.4; cursor:not-allowed; }
+.rename-move-hint { margin:.4rem 0 0; }
 .row-pin { opacity:.38; filter:grayscale(1); }
 .row-pin[aria-pressed="true"], .team-pin[aria-pressed="true"] { opacity:1; filter:none; color:var(--accent-soft); }
 .row-pin:hover, .row-drag:hover { color:var(--accent-ink); background:var(--accent); }
@@ -1621,8 +1665,8 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
   display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   overflow-wrap:normal; -webkit-line-clamp:1;
 }
-.row-drag, .row-pin { width:1.35rem; }
-.row .row-route, .row .row-rename, .row .row-delete { width:1.45rem; }
+.row-pin { width:1.2rem; }
+.row .row-route, .row .row-rename, .row .row-delete { width:1.25rem; }
 
 /* Dialog ekspor/impor terenkripsi: pilihan radio, passphrase,
    peringatan merah. Semua warna dari variabel tema existing. */

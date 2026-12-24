@@ -590,8 +590,16 @@ custom skill with license and source attribution.`,
     pinProfile: "Pin {name}",
     unpinProfile: "Unpin {name}",
     pinnedProfile: "Pinned",
-    dragProfile: "Drag to reorder {name}",
-    dragManualOnly: "Switch Sort to Manual to drag profiles",
+    dragProfile: "Drag to reorder {name} (arrow keys move too)",
+    dragManualOnly: "Sort is not Manual — click this handle to switch to Manual and reorder",
+    dragSearchOnly: "Clear the search to reorder profiles",
+    dragPinnedBoundary: "Pinned profiles stay on top — unpin this profile to move it below them",
+    dragPinnedGroup: "Pinned profiles stay in the pinned group — unpin to move lower",
+    sortSwitchedManual: "Sort switched to Manual — drag the ⠿ handle to reorder",
+    movePosition: "Position",
+    moveUp: "↑ Move up",
+    moveDown: "↓ Move down",
+    moveHint: "Moves inside the pinned/unpinned group and switches Sort to Manual.",
     teamEmpty: "No profiles yet. Add a profile in the left sidebar first.",
     teamNote: "Status is an app-level page-activity heuristic (active / idle / sleeping) and task notes are filled in by you. Rustiverse does not read chat contents or orchestrate other accounts — each account stays in control of itself.",
     communityKickerPage: "Community",
@@ -1014,8 +1022,16 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     pinProfile: "Sematkan {name}",
     unpinProfile: "Lepas sematan {name}",
     pinnedProfile: "Disematkan",
-    dragProfile: "Seret untuk mengurutkan {name}",
-    dragManualOnly: "Ganti Urutkan ke Manual untuk menyeret profil",
+    dragProfile: "Seret untuk mengurutkan {name} (tombol panah juga bisa)",
+    dragManualOnly: "Urutan bukan Manual — klik pegangan ini untuk pindah ke Manual lalu urutkan",
+    dragSearchOnly: "Kosongkan pencarian untuk mengurutkan profil",
+    dragPinnedBoundary: "Profil ter-pin tetap di atas — lepas pin profil ini untuk memindahkannya ke bawah mereka",
+    dragPinnedGroup: "Profil ter-pin tetap di grup pin — lepas pin untuk pindah lebih bawah",
+    sortSwitchedManual: "Urutan diganti ke Manual — seret pegangan ⠿ untuk mengurutkan",
+    movePosition: "Posisi",
+    moveUp: "↑ Naik",
+    moveDown: "↓ Turun",
+    moveHint: "Bergerak di dalam grup pin/tanpa pin dan mengganti Urutkan ke Manual.",
     teamEmpty: "Belum ada profil. Tambah profil di sidebar kiri dulu.",
     teamNote: "Status adalah heuristik aktivitas halaman tingkat aplikasi (aktif / idle / tidur) dan catatan tugas diisi manual olehmu. Rustiverse tidak membaca isi chat dan tidak mengorkestrasi akun lain — tiap akun tetap pegang kendali sendiri.",
     communityKickerPage: "Komunitas",
@@ -1408,7 +1424,9 @@ try {
     profileSortMode = savedSort;
   }
 } catch { /* default Manual */ }
-let draggedProfileId = null;
+let profileDrag = null; // state pointer-drag urutan profil
+let profileRenderDeferred = false; // render ditunda selama drag aktif
+let suppressProfileClick = null; // { id, until } klik sesudah drag
 let supporter = null; // { tier, limit, count } dari Rust; null = belum termuat
 let supporterReturnFocus = null; // tombol yang membuka modal supporter
 let supporterLimitHit = false; // modal dibuka karena kena batas akun
@@ -1858,64 +1876,363 @@ function pinButton(profile, className) {
   return button;
 }
 
-// Drag reorder hanya mode Manual. Target harus grup pin yang sama,
-// jadi drag tidak pernah mengacaukan aturan pinned selalu di atas.
-function attachProfileDrag(el, profile, handle = el, ignoreQuery = false) {
-  const enabled = profileSortMode === "manual" && (ignoreQuery || !profileQuery.trim());
-  handle.draggable = enabled;
-  if (handle !== el) {
-    handle.title = enabled
-      ? t("dragProfile", { name: profile.name })
-      : t("dragManualOnly");
-    handle.setAttribute("aria-label", handle.title);
+// ---------- Urutan manual: pointer drag (bukan HTML5 DnD) ----------
+// HTML5 drag-and-drop tidak sampai ke halaman di Tauri/WebView2:
+// drag native dicegat webview (dragDropEnabled bawaan), jadi
+// dragstart/drop lama tidak pernah jalan di Windows pengguna.
+// Pointer events selalu sampai. Drag dimulai dari handle ⠿ yang
+// besar atau badan baris/kartu, threshold 6px supaya klik biasa
+// tetap membuka profil, ghost mengikuti pointer, garis indikator
+// menunjukkan posisi sisip, tepi daftar/grid auto-scroll.
+// Aturan pin: reorder hanya di dalam grup pinned/unpinned.
+// Drag lintas grup tidak diam gagal: posisi sisip dijepit ke
+// batas grup, indikator memerah, dan alasannya ditampilkan.
+function manualProfiles() {
+  return sortedProfiles(profiles, "manual");
+}
+
+function setProfileSortMode(mode) {
+  profileSortMode = mode;
+  try {
+    localStorage.setItem(PROFILE_SORT_KEY, mode);
+  } catch { /* pilihan tetap berlaku sesi ini */ }
+  if (profileSortEl) profileSortEl.value = mode;
+}
+
+async function persistProfileOrder(manual, movedId) {
+  manual.forEach((p, index) => { p.sort_order = index; });
+  renderProfiles();
+  try {
+    await invoke("reorder_profiles", { ids: manual.map((p) => p.id) });
+  } catch (e) {
+    showError(() => backendErrorText(e), movedId);
   }
-  handle.addEventListener("dragstart", (event) => {
-    if (!enabled) {
-      event.preventDefault();
-      return;
+  refresh();
+}
+
+// Geser satu langkah di dalam grup pin yang sama (fallback tombol
+// naik/turun di dialog edit + tombol panah di handle). Mode sort
+// non-manual diganti Manual dulu supaya hasil geser terlihat.
+async function moveProfileBy(profile, delta) {
+  const manual = manualProfiles();
+  const at = manual.findIndex((p) => p.id === profile.id);
+  const target = at + delta;
+  if (at < 0 || target < 0 || target >= manual.length) return false;
+  if (Boolean(manual[at].pinned) !== Boolean(manual[target].pinned)) {
+    showToast("info", () => t(profile.pinned
+      ? "dragPinnedGroup" : "dragPinnedBoundary"));
+    return false;
+  }
+  if (profileSortMode !== "manual") setProfileSortMode("manual");
+  const [moved] = manual.splice(at, 1);
+  manual.splice(target, 0, moved);
+  await persistProfileOrder(manual, profile.id);
+  return true;
+}
+
+// Posisi sisip dari koordinat pointer. Mengembalikan indeks sisip
+// ke daftar manual TANPA profil yang diseret, status lintas grup,
+// dan geometri garis indikator (koordinat viewport/fixed).
+function profileInsertion(container, layout, source, clientX, clientY) {
+  const items = [...container.querySelectorAll("[data-profile-id]")]
+    .map((el) => ({
+      el,
+      profile: profiles.find((p) => p.id === el.dataset.profileId),
+      rect: el.getBoundingClientRect(),
+    }))
+    .filter((item) => item.profile && item.profile.id !== source.id);
+  const same = items.filter(
+    (item) => Boolean(item.profile.pinned) === Boolean(source.pinned));
+  const other = items.filter(
+    (item) => Boolean(item.profile.pinned) !== Boolean(source.pinned));
+  const manualExcluding = manualProfiles()
+    .filter((p) => p.id !== source.id);
+
+  let pos = same.length;
+  if (layout === "grid") {
+    for (let i = 0; i < same.length; i += 1) {
+      const r = same[i].rect;
+      if (clientY < r.top
+          || (clientY <= r.bottom && clientX < r.left + r.width / 2)) {
+        pos = i;
+        break;
+      }
     }
-    draggedProfileId = profile.id;
-    el.classList.add("dragging");
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", profile.id);
+  } else {
+    for (let i = 0; i < same.length; i += 1) {
+      const r = same[i].rect;
+      if (clientY < r.top + r.height / 2) { pos = i; break; }
+    }
+  }
+
+  // Lintas grup: pointer melewati batas grup pin ke arah grup lain.
+  let blocked = false;
+  if (other.length && same.length) {
+    if (source.pinned) {
+      const last = same[same.length - 1].rect;
+      blocked = layout === "grid"
+        ? clientY > last.bottom
+          || (clientY >= last.top && clientX > last.right + 24)
+        : clientY > last.bottom + 6;
+    } else {
+      const first = same[0].rect;
+      blocked = layout === "grid"
+        ? clientY < first.top
+          || (clientY <= first.bottom && clientX < first.left - 24)
+        : clientY < first.top - 6;
+    }
+  } else if (other.length && !same.length) {
+    blocked = true;
+  }
+
+  let index;
+  if (!same.length) {
+    index = source.pinned ? 0 : manualExcluding.length;
+  } else if (pos < same.length) {
+    index = manualExcluding.findIndex((p) => p.id === same[pos].profile.id);
+  } else {
+    index = manualExcluding.findIndex(
+      (p) => p.id === same[same.length - 1].profile.id) + 1;
+  }
+
+  const box = container.getBoundingClientRect();
+  let indicator;
+  if (layout === "grid") {
+    const target = pos < same.length ? same[pos]
+      : same[same.length - 1] || items[items.length - 1];
+    if (target) {
+      const r = target.rect;
+      indicator = {
+        left: (pos < same.length ? r.left - 7 : r.right + 4),
+        top: r.top, width: 3, height: r.height,
+      };
+    }
+  } else if (same.length) {
+    const y = pos < same.length ? same[pos].rect.top - 2
+      : same[same.length - 1].rect.bottom + 1;
+    indicator = { left: box.left + 4, top: y, width: box.width - 8, height: 3 };
+  }
+  if (!indicator) {
+    indicator = { left: box.left + 4, top: box.top + 4, width: box.width - 8, height: 3 };
+  }
+  return { index, blocked, indicator };
+}
+
+function attachProfileDrag(el, profile, handle, options = {}) {
+  const layout = options.layout || "vertical";
+  const containerOf = options.container || (() => listEl);
+  const scrollOf = options.scroll || containerOf;
+  const searchBlocks = !options.ignoreQuery && Boolean(profileQuery.trim());
+  const enabled = profileSortMode === "manual" && !searchBlocks;
+  el.dataset.profileId = profile.id;
+  el.classList.add("profile-drag-item");
+  handle.classList.add("profile-drag-handle");
+  handle.draggable = false;
+  el.draggable = false;
+  handle.title = enabled
+    ? t("dragProfile", { name: profile.name })
+    : t(searchBlocks && profileSortMode === "manual"
+      ? "dragSearchOnly" : "dragManualOnly");
+  handle.setAttribute("aria-label", handle.title);
+  handle.classList.toggle("drag-disabled", !enabled);
+
+  // Klik handle saat sort bukan Manual = pindah ke Manual (aksi
+  // jelas, bukan drag yang diam tidak jalan). Pencarian aktif =
+  // kosongkan pencarian. Klik handle tidak pernah membuka profil.
+  handle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (enabled) return;
+    if (profileSortMode !== "manual") {
+      setProfileSortMode("manual");
+      renderProfiles();
+      showToast("info", () => t("sortSwitchedManual"));
+    } else if (profileQuery.trim()) {
+      profileQuery = "";
+      if (profileSearchEl) profileSearchEl.value = "";
+      renderProfiles();
+      showToast("info", () => t("sortSwitchedManual"));
+    }
   });
-  handle.addEventListener("dragend", () => {
-    draggedProfileId = null;
-    el.classList.remove("dragging");
-    document.querySelectorAll(".drag-over")
-      .forEach((node) => node.classList.remove("drag-over"));
-  });
-  el.addEventListener("dragover", (event) => {
-    const dragged = profiles.find((p) => p.id === draggedProfileId);
-    if (!enabled || !dragged || dragged.id === profile.id
-        || Boolean(dragged.pinned) !== Boolean(profile.pinned)) return;
+  handle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    el.classList.add("drag-over");
+    event.stopPropagation();
+    moveProfileBy(profile, event.key === "ArrowUp" ? -1 : 1);
   });
-  el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
-  el.addEventListener("drop", async (event) => {
-    el.classList.remove("drag-over");
-    const dragged = profiles.find((p) => p.id === draggedProfileId);
-    if (!enabled || !dragged || dragged.id === profile.id
-        || Boolean(dragged.pinned) !== Boolean(profile.pinned)) return;
-    event.preventDefault();
+  handle.addEventListener("contextmenu", (event) => event.preventDefault());
+
+  el.addEventListener("pointerdown", (event) => {
+    if (!enabled) return;
+    if (profileDrag && !profileDrag.el.isConnected) profileDrag = null;
+    if (profileDrag) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    // Tombol aksi (pin/route/edit/hapus) tidak ikut drag; handle
+    // dan badan baris/kartu boleh. row-main adalah tombol buka
+    // profil, jadi dikecualikan dari larangan tombol.
+    const interactive = event.target.closest(
+      "button, input, select, textarea, a, [data-no-drag]");
+    if (interactive && interactive !== handle
+        && !interactive.classList.contains("row-main")) return;
     const rect = el.getBoundingClientRect();
-    const after = event.clientY > rect.top + rect.height / 2;
-    const manual = sortedProfiles(profiles, "manual")
-      .filter((p) => p.id !== dragged.id);
-    const targetIndex = manual.findIndex((p) => p.id === profile.id);
-    manual.splice(targetIndex + (after ? 1 : 0), 0, dragged);
-    // Optimistic: nomor ulang lokal, backend memvalidasi set id.
-    manual.forEach((p, index) => { p.sort_order = index; });
-    renderProfiles();
-    try {
-      await invoke("reorder_profiles", { ids: manual.map((p) => p.id) });
-    } catch (e) {
-      showError(() => backendErrorText(e), dragged.id);
-    }
-    refresh();
+    const state = {
+      profile, el, handle, layout,
+      container: containerOf(), scrollEl: scrollOf(),
+      pointerId: event.pointerId,
+      startX: event.clientX, startY: event.clientY,
+      lastX: event.clientX, lastY: event.clientY,
+      offsetX: event.clientX - rect.left,
+      offsetY: event.clientY - rect.top,
+      width: rect.width, height: rect.height,
+      active: false, ghost: null, indicatorEl: null, statusEl: null,
+      insertion: null, raf: 0,
+    };
+    profileDrag = state;
+    try { el.setPointerCapture(event.pointerId); } catch { /* abaikan */ }
+
+    const cleanup = () => {
+      if (state.done) return;
+      state.done = true;
+      cancelAnimationFrame(state.raf);
+      state.ghost?.remove();
+      state.indicatorEl?.remove();
+      state.statusEl?.remove();
+      el.classList.remove("dragging-source");
+      document.body.classList.remove("profile-dragging");
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onCancel);
+      el.removeEventListener("lostpointercapture", onCancel);
+      document.removeEventListener("keydown", onKey, true);
+      if (profileDrag === state) profileDrag = null;
+      if (profileRenderDeferred) {
+        profileRenderDeferred = false;
+        renderProfiles();
+      }
+    };
+    const update = () => {
+      if (!state.active) return;
+      state.ghost.style.transform =
+        `translate(${state.lastX - state.offsetX}px, `
+        + `${state.lastY - state.offsetY}px) scale(1.02)`;
+      state.insertion = profileInsertion(
+        state.container, layout, profile, state.lastX, state.lastY);
+      const g = state.insertion.indicator;
+      Object.assign(state.indicatorEl.style, {
+        left: `${g.left}px`, top: `${g.top}px`,
+        width: `${g.width}px`, height: `${g.height}px`,
+      });
+      state.indicatorEl.classList.toggle("blocked", state.insertion.blocked);
+      state.ghost.classList.toggle("blocked", state.insertion.blocked);
+      state.statusEl.hidden = !state.insertion.blocked;
+      if (state.insertion.blocked) {
+        state.statusEl.textContent = t(profile.pinned
+          ? "dragPinnedGroup" : "dragPinnedBoundary");
+        state.statusEl.style.left = `${state.lastX - state.offsetX}px`;
+        state.statusEl.style.top =
+          `${state.lastY - state.offsetY + state.height + 8}px`;
+      }
+    };
+    const step = () => {
+      if (!state.active || profileDrag !== state) return;
+      // Auto-scroll saat pointer dekat tepi area scroll.
+      const box = state.scrollEl.getBoundingClientRect();
+      const edge = 52;
+      let dy = 0;
+      if (state.lastY < box.top + edge) {
+        dy = -Math.ceil((box.top + edge - state.lastY) / 3);
+      } else if (state.lastY > box.bottom - edge) {
+        dy = Math.ceil((state.lastY - (box.bottom - edge)) / 3);
+      }
+      if (dy) state.scrollEl.scrollTop += Math.max(-18, Math.min(18, dy));
+      update();
+      state.raf = requestAnimationFrame(step);
+    };
+    const activate = () => {
+      state.active = true;
+      const ghost = el.cloneNode(true);
+      ghost.removeAttribute("id");
+      ghost.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+      ghost.classList.add("profile-drag-ghost");
+      ghost.classList.remove("dragging-source");
+      ghost.style.width = `${state.width}px`;
+      ghost.style.height = `${state.height}px`;
+      document.body.append(ghost);
+      state.ghost = ghost;
+      const indicatorEl = document.createElement("div");
+      indicatorEl.className = "profile-drop-indicator";
+      document.body.append(indicatorEl);
+      state.indicatorEl = indicatorEl;
+      const statusEl = document.createElement("div");
+      statusEl.className = "profile-drag-status";
+      statusEl.hidden = true;
+      document.body.append(statusEl);
+      state.statusEl = statusEl;
+      el.classList.add("dragging-source");
+      document.body.classList.add("profile-dragging");
+      update();
+      state.raf = requestAnimationFrame(step);
+    };
+    const onMove = (moveEvent) => {
+      if (moveEvent.pointerId !== state.pointerId) return;
+      state.lastX = moveEvent.clientX;
+      state.lastY = moveEvent.clientY;
+      if (!state.active) {
+        if (Math.hypot(state.lastX - state.startX,
+            state.lastY - state.startY) < 6) return;
+        activate();
+      }
+      moveEvent.preventDefault();
+      update();
+    };
+    const onUp = async (upEvent) => {
+      if (upEvent.pointerId !== state.pointerId) return;
+      if (!state.active) { cleanup(); return; } // klik biasa
+      upEvent.preventDefault();
+      upEvent.stopPropagation();
+      state.lastX = upEvent.clientX;
+      state.lastY = upEvent.clientY;
+      update();
+      const { index, blocked } = state.insertion;
+      suppressProfileClick = { id: profile.id, until: Date.now() + 350 };
+      const before = manualProfiles().map((p) => p.id).join("|");
+      const manual = manualProfiles().filter((p) => p.id !== profile.id);
+      manual.splice(index, 0,
+        profiles.find((p) => p.id === profile.id) || profile);
+      cleanup();
+      if (blocked) {
+        showToast("info", () => t(profile.pinned
+          ? "dragPinnedGroup" : "dragPinnedBoundary"));
+      }
+      if (manual.map((p) => p.id).join("|") !== before) {
+        await persistProfileOrder(manual, profile.id);
+      }
+    };
+    const onCancel = (cancelEvent) => {
+      if (cancelEvent.pointerId !== state.pointerId) return;
+      if (state.active) {
+        suppressProfileClick = { id: profile.id, until: Date.now() + 350 };
+      }
+      cleanup();
+    };
+    const onKey = (keyEvent) => {
+      if (keyEvent.key !== "Escape" || !state.active) return;
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      suppressProfileClick = { id: profile.id, until: Date.now() + 350 };
+      cleanup();
+    };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onCancel);
+    el.addEventListener("lostpointercapture", onCancel);
+    document.addEventListener("keydown", onKey, true);
   });
+}
+
+function profileClickSuppressed(profile) {
+  return Boolean(suppressProfileClick
+    && suppressProfileClick.id === profile.id
+    && Date.now() < suppressProfileClick.until);
 }
 
 function visibleProfiles() {
@@ -1933,9 +2250,17 @@ function visibleProfiles() {
 // Render daftar profil sidebar (dengan filter pencarian) dari state
 // profiles yang sudah ada, tanpa invoke.
 function renderProfiles() {
+  // Render di tengah pointer-drag akan mencabut elemen sumber dari
+  // DOM; tunda sampai drop/batal (cleanup drag memanggil lagi).
+  if (profileDrag?.active) {
+    profileRenderDeferred = true;
+    return;
+  }
   if (profileSortEl && profileSortEl.value !== profileSortMode) {
     profileSortEl.value = profileSortMode;
   }
+  const listScroll = listEl.scrollTop;
+  const teamScroll = teamPageEl ? teamPageEl.scrollTop : 0;
   if (localPage === "team") renderTeam();
   const list = visibleProfiles();
   if (profiles.length && !list.length) {
@@ -1946,6 +2271,11 @@ function renderProfiles() {
   } else {
     listEl.replaceChildren(...list.map(row));
   }
+  // replaceChildren tidak boleh melempar scroll pengguna ke atas.
+  if (listEl.scrollTop !== listScroll) listEl.scrollTop = listScroll;
+  if (teamPageEl && teamPageEl.scrollTop !== teamScroll) {
+    teamPageEl.scrollTop = teamScroll;
+  }
 }
 
 profileSearchEl.addEventListener("input", () => {
@@ -1953,10 +2283,7 @@ profileSearchEl.addEventListener("input", () => {
   renderProfiles();
 });
 profileSortEl.addEventListener("change", () => {
-  profileSortMode = profileSortEl.value;
-  try {
-    localStorage.setItem(PROFILE_SORT_KEY, profileSortMode);
-  } catch { /* pilihan tetap berlaku sesi ini */ }
+  setProfileSortMode(profileSortEl.value);
   renderProfiles();
 });
 
@@ -2042,6 +2369,7 @@ function row(profile) {
   nameRow.append(dot);
   main.append(avatar, body);
   main.addEventListener("click", async () => {
+    if (profileClickSuppressed(profile)) return;
     // Error lama selalu dibersihkan dulu — termasuk klik profil yang
     // sudah aktif (dulu early-return membuat kotak error menempel).
     showError(null);
@@ -2085,10 +2413,13 @@ function row(profile) {
   dragHandle.type = "button";
   dragHandle.className = "row-drag";
   dragHandle.textContent = "⠿";
-  attachProfileDrag(el, profile, dragHandle);
-  actions.append(dragHandle, pinButton(profile, "row-pin"),
+  dragHandle.setAttribute("aria-hidden", "false");
+  attachProfileDrag(el, profile, dragHandle, {
+    layout: "vertical", container: () => listEl, scroll: () => listEl,
+  });
+  actions.append(pinButton(profile, "row-pin"),
     routeBtn, renameBtn, deleteBtn);
-  el.append(main, actions);
+  el.append(dragHandle, main, actions);
   return el;
 }
 
@@ -2137,7 +2468,16 @@ function teamCard(profile) {
   card.setAttribute("aria-label",
     `${profile.name} — ${t("teamOpen")}`);
   card.title = `${profile.name}\n${t("activityTitle")}`;
-  attachProfileDrag(card, profile, card, true);
+  const dragHandle = document.createElement("button");
+  dragHandle.type = "button";
+  dragHandle.className = "team-drag";
+  dragHandle.textContent = "⠿";
+  attachProfileDrag(card, profile, dragHandle, {
+    layout: "grid",
+    container: () => teamGridEl,
+    scroll: () => teamPageEl,
+    ignoreQuery: true,
+  });
 
   const head = document.createElement("span");
   head.className = "team-card-head";
@@ -2150,7 +2490,7 @@ function teamCard(profile) {
     : activity === "sleeping" ? "activitySleeping" : "activityIdle");
   const headActions = document.createElement("span");
   headActions.className = "team-head-actions";
-  headActions.append(pill, pinButton(profile, "team-pin"));
+  headActions.append(dragHandle, pill, pinButton(profile, "team-pin"));
   head.append(avatar, headActions);
 
   const name = document.createElement("span");
@@ -2190,7 +2530,9 @@ function teamCard(profile) {
   foot.append(route, open);
 
   card.append(head, name, ...details, foot);
-  const openCard = async () => {
+  const openCard = async (event) => {
+    if (profileClickSuppressed(profile)) return;
+    if (event?.target?.closest?.("button")) return;
     showError(null);
     try {
       await invoke("open_profile", { id: profile.id });
@@ -2547,6 +2889,7 @@ async function openRenameDialog(profile, opener) {
   document.getElementById("rename-role").value = profile.role || "";
   document.getElementById("rename-task").value = profile.task_note || "";
   document.getElementById("rename-pinned").checked = Boolean(profile.pinned);
+  updateRenameMoveButtons();
   renameErrorRender = null;
   renderRenameError();
   await setOverlay(true);
@@ -2575,6 +2918,29 @@ renameDialog.addEventListener("click", (event) => {
     event.clientY >= rect.top && event.clientY <= rect.bottom;
   if (!inside) closeRenameDialog();
 });
+// Fallback urutan tanpa drag: tombol naik/turun di dialog edit.
+// Bergerak di dalam grup pin yang sama; ujung grup = nonaktif.
+function updateRenameMoveButtons() {
+  const up = document.getElementById("rename-move-up");
+  const down = document.getElementById("rename-move-down");
+  if (!up || !down) return;
+  const profile = pendingRename;
+  if (!profile) { up.disabled = true; down.disabled = true; return; }
+  const manual = manualProfiles();
+  const at = manual.findIndex((p) => p.id === profile.id);
+  const can = (target) => target >= 0 && target < manual.length
+    && Boolean(manual[target].pinned) === Boolean(profile.pinned);
+  up.disabled = !can(at - 1);
+  down.disabled = !can(at + 1);
+}
+for (const [id, delta] of [["rename-move-up", -1], ["rename-move-down", 1]]) {
+  document.getElementById(id).addEventListener("click", async () => {
+    if (!pendingRename) return;
+    await moveProfileBy(pendingRename, delta);
+    updateRenameMoveButtons();
+  });
+}
+
 document.getElementById("rename-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const profile = pendingRename;

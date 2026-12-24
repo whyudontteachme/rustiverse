@@ -107,8 +107,26 @@ use tauri::{
 };
 use tauri_plugin_deep_link::DeepLinkExt;
 
+mod encrypted_export;
+
+use encrypted_export::{
+    decrypt_export_envelope, duplicate_name_key, encrypt_export_document, parse_import_document,
+    sanitize_session_cookies, unique_import_name, validate_passphrase, ImportDocument,
+    SessionCookie,
+};
+
 const HOME_URL: &str = "https://muse.ai";
 const MAIN_LABEL: &str = "main";
+/// Rustiverse Mail di dalam aplikasi: webview anak khusus dengan
+/// label + sesi sendiri (bukan tab profil Muse mana pun), koneksi
+/// langsung tanpa proxy profil. Identifier sesinya di-hash dari
+/// seed khusus ini (Windows/macOS `profile_identifier`), yang tidak
+/// pernah sama dengan id profil (`rv…x…` dari core); di Linux
+/// folder datanya `app_data/mail`, terpisah dari `app_data/profiles`.
+const MAIL_URL: &str = "https://mail.rustiverse.my.id";
+const MAIL_LABEL: &str = "rustiverse-mail";
+#[cfg(any(windows, target_os = "macos", test))]
+const MAIL_PROFILE_SEED: &str = "rustiverse-mail:webview-v1";
 /// Lebar sidebar profil (px logis), harus sama dengan CSS frontend.
 /// 300px supaya nama profil panjang + label jalur proxy + tombol
 /// aksi baris tetap rapi untuk banyak akun.
@@ -361,6 +379,20 @@ struct SkillMode(Mutex<bool>);
 /// selama modal tampil webview profil disembunyikan (tetap hidup)
 /// supaya modal tidak tertutup; ditampilkan lagi saat modal tutup.
 struct OverlayMode(Mutex<bool>);
+
+/// State webview Rustiverse Mail: `visible` = mode mail aktif
+/// (webview mail menempati area konten, webview profil diparkir
+/// seperti mode skill); `creating` = reservasi pembuatan webview
+/// mail supaya klik Open Mail beruntun tidak membuat dua webview
+/// label sama. Overlay modal hanya menyembunyikan webview mail
+/// sementara tanpa mengubah `visible`.
+#[derive(Default)]
+struct MailState {
+    visible: bool,
+    creating: bool,
+}
+
+struct MailMode(Mutex<MailState>);
 
 /// Bahasa UI ("en" default / "id") dari frontend, hanya untuk judul
 /// jendela halaman katalog. Pesan error tidak memakai ini: error
@@ -1139,6 +1171,12 @@ fn suspendable_labels(app: &AppHandle) -> Vec<String> {
             }
         }
     }
+    drop(tabs);
+    // Webview mail ikut dibekukan saat minimize seperti tab profil
+    // (sesi/halaman utuh, dicairkan lagi saat restore).
+    if app.get_webview(MAIL_LABEL).is_some() {
+        labels.push(MAIL_LABEL.to_string());
+    }
     labels
 }
 
@@ -1348,6 +1386,12 @@ fn refresh_memory_levels(app: &AppHandle) {
     for (label, low) in rows {
         set_webview_memory_level(app, &label, low);
     }
+    // Webview mail: Normal hanya saat benar-benar tampil di area
+    // konten, Low saat disembunyikan/minimize/overlay.
+    if app.get_webview(MAIL_LABEL).is_some() {
+        let mail_visible = !minimized && mail_mode(app) && !overlay_mode(app);
+        set_webview_memory_level(app, MAIL_LABEL, !mail_visible);
+    }
 }
 
 fn tab_label(profile_id: &str, tab_id: u64) -> String {
@@ -1517,8 +1561,10 @@ fn apply_tab_visibility(app: &AppHandle, profile_id: &str, focus_active: bool) {
             None => return,
         }
     };
-    let visible =
-        active_id(app).as_deref() == Some(profile_id) && !skill_mode(app) && !overlay_mode(app);
+    let visible = active_id(app).as_deref() == Some(profile_id)
+        && !skill_mode(app)
+        && !overlay_mode(app)
+        && !mail_mode(app);
     let (position, size) = content_rect(app);
     // Parkir sepenuhnya di kiri jendela: tidak terlihat, tidak
     // menerima klik, ukuran sama dengan area konten supaya layout
@@ -2174,6 +2220,144 @@ fn set_skill_mode_state(app: &AppHandle, visible: bool) {
     let _ = app.emit("skill-mode-changed", visible);
 }
 
+fn mail_mode(app: &AppHandle) -> bool {
+    app.state::<MailMode>()
+        .0
+        .lock()
+        .expect("kunci mode mail")
+        .visible
+}
+
+fn set_mail_mode_state(app: &AppHandle, visible: bool) {
+    app.state::<MailMode>()
+        .0
+        .lock()
+        .expect("kunci mode mail")
+        .visible = visible;
+    let _ = app.emit("mail-mode-changed", visible);
+}
+
+/// Pasang penempatan webview mail mengikuti mode mail + overlay:
+/// tampil di `content_rect` hanya saat mode mail aktif dan tidak
+/// ada modal overlay; selain itu disembunyikan (tetap hidup, sesi
+/// dan halaman utuh). Fokus hanya bila diminta dan benar tampil.
+fn apply_mail_visibility(app: &AppHandle, focus: bool) {
+    let Some(webview) = app.get_webview(MAIL_LABEL) else {
+        return;
+    };
+    if mail_mode(app) && !overlay_mode(app) {
+        let (position, size) = content_rect(app);
+        place_webview(app, &webview, position, size);
+        let _ = webview.show();
+        if focus {
+            let _ = webview.set_focus();
+        }
+    } else {
+        let _ = webview.hide();
+    }
+}
+
+/// Matikan mode mail + sembunyikan webview-nya (tidak dihancurkan).
+/// Dipanggil saat profil diaktifkan / halaman lokal lain dibuka,
+/// supaya webview mail tidak pernah menutupi konten berikutnya.
+/// Urutan event dijaga pemanggil (skill-mode dulu) bila perlu.
+fn turn_off_mail(app: &AppHandle) {
+    if mail_mode(app) {
+        if let Some(webview) = app.get_webview(MAIL_LABEL) {
+            let _ = webview.hide();
+        }
+        set_mail_mode_state(app, false);
+    }
+}
+
+/// Buat webview anak Rustiverse Mail bila belum ada: label khusus,
+/// sesi terisolasi sendiri (profile_identifier dari seed khusus di
+/// Windows/macOS, data_directory `app_data/mail` di Linux), tanpa
+/// proxy profil (builder tidak pernah diberi `proxy_url`), dan
+/// tanpa capability IPC apa pun (capabilities hanya untuk label
+/// `main`), jadi halaman mail tidak bisa memanggil command
+/// Rustiverse. Harus dipanggil dari thread terpisah atau command
+/// async: membuat webview dari handler/command sinkron bisa
+/// deadlock di Windows (WebView2), pola yang sama dengan
+/// `ensure_tab_webview`. Penyelesaian pembuatan menghormati mode
+/// mail terbaru: bila pengguna keburu pindah profil/halaman,
+/// webview yang baru jadi langsung disembunyikan.
+fn ensure_mail_webview(app: &AppHandle, store: &ProfileStore) -> Result<(), String> {
+    if app.get_webview(MAIL_LABEL).is_some() {
+        return Ok(());
+    }
+    {
+        let mail_state = app.state::<MailMode>();
+        let mut state = mail_state.0.lock().expect("kunci mode mail");
+        if state.creating {
+            return Ok(()); // thread lain sedang membuat; dia yang menampilkan
+        }
+        state.creating = true;
+    }
+    let clear_creating = |app: &AppHandle| {
+        app.state::<MailMode>()
+            .0
+            .lock()
+            .expect("kunci mode mail")
+            .creating = false;
+    };
+    let window = match app.get_window(MAIN_LABEL) {
+        Some(window) => window,
+        None => {
+            clear_creating(app);
+            return Err(err_code("main_window_missing"));
+        }
+    };
+    let url: tauri::Url = MAIL_URL.parse().expect("URL Rustiverse Mail valid");
+    let mut builder = WebviewBuilder::new(MAIL_LABEL, WebviewUrl::External(url));
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        builder = builder.profile_identifier(profile_identifier(MAIL_PROFILE_SEED));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = store.app_data.join("mail");
+        if let Err(e) = fs::create_dir_all(&dir) {
+            clear_creating(app);
+            return Err(err_code_detail("mail_open_failed", e));
+        }
+        builder = builder.data_directory(dir);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = store;
+    }
+    // Navigasi hanya http(s) di webview ini sendiri (webmail +
+    // tautan di dalamnya); skema aplikasi lain ditolak, tidak
+    // membuka aplikasi eksternal diam-diam. window.open/target
+    // _blank (mis. tautan Telegram/Saweria dari webmail) dibuka di
+    // browser sistem lewat jalur tervalidasi yang sama dengan
+    // tautan sumber katalog, bukan tab profil Muse mana pun.
+    builder = builder.on_navigation(|url| {
+        url.as_str() == "about:blank" || matches!(url.scheme(), "http" | "https")
+    });
+    builder = builder.on_new_window(|url, _features| {
+        if url.scheme() == "https" {
+            let _ = open_external_url(url.to_string());
+        }
+        tauri::webview::NewWindowResponse::Deny
+    });
+    // Unduhan lampiran mail memakai handler yang sama (folder
+    // Downloads + toast), tanpa tab perantara profil.
+    builder = with_download_handler(builder, app.clone(), None);
+    let (position, size) = content_rect(app);
+    if let Err(e) = window.add_child(builder, position, size) {
+        if let Some(webview) = app.get_webview(MAIL_LABEL) {
+            let _ = webview.close();
+        }
+        clear_creating(app);
+        return Err(err_code_detail("mail_open_failed", e));
+    }
+    clear_creating(app);
+    apply_mail_visibility(app, true);
+    Ok(())
+}
+
 struct ProfileStore {
     profiles: Mutex<Vec<Profile>>,
     file: PathBuf,
@@ -2461,6 +2645,8 @@ fn reposition_profile_webviews(app: &AppHandle) {
     for profile_id in &profile_ids {
         apply_tab_visibility(app, profile_id, false);
     }
+    // Webview mail mengikuti rect konten yang sama saat resize.
+    apply_mail_visibility(app, false);
 }
 
 /// Tangani navigasi host penanda dari popup_open.js di tab
@@ -3175,7 +3361,7 @@ fn recover_after_open_failure(app: &AppHandle, store: &ProfileStore, failed_id: 
             let _ = webview.hide();
         }
     }
-    if !skill_mode(app) && !overlay_mode(app) {
+    if !skill_mode(app) && !overlay_mode(app) && !mail_mode(app) {
         if let Some(active) = active_id(app).filter(|id| id != failed_id) {
             apply_tab_visibility(app, &active, true);
         }
@@ -3277,8 +3463,12 @@ fn activate_profile(
     }
 
     // Mengaktifkan profil selalu keluar dari halaman Katalog Skill
-    // (klik profil, deep link, profil baru, fallback hapus, install).
+    // (klik profil, deep link, profil baru, fallback hapus, install)
+    // dan dari mode mail: webview mail disembunyikan (tetap hidup,
+    // sesi utuh) sebelum tab profil tampil. Event skill dikirim
+    // dulu supaya frontend tidak sempat menampilkan promo mail.
     set_skill_mode_state(app, false);
+    turn_off_mail(app);
     *app.state::<ActiveProfile>()
         .0
         .lock()
@@ -3983,6 +4173,22 @@ async fn open_profile_popup_url(
 /// berperilaku seperti tab muse.ai kedua sesudahnya.
 #[tauri::command]
 fn webview_nav(app: AppHandle, action: String) -> Result<(), String> {
+    // Mode mail: back/forward/reload toolbar menggerakkan webview
+    // mail (tombol muse.ai disembunyikan frontend; "home" di sini
+    // tetap aman = kembali ke beranda webmail).
+    if mail_mode(&app) {
+        let Some(webview) = app.get_webview(MAIL_LABEL) else {
+            return Ok(());
+        };
+        return match action.as_str() {
+            "back" => webview.eval("history.back()"),
+            "forward" => webview.eval("history.forward()"),
+            "reload" => webview.eval("location.reload()"),
+            "home" => webview.navigate(MAIL_URL.parse().expect("URL Rustiverse Mail valid")),
+            _ => return Err(err_code("nav_unknown")),
+        }
+        .map_err(|e| err_code_detail("nav_failed", e));
+    }
     // Di halaman Katalog Skill toolbar navigasi tidak berlaku; jangan
     // menggerakkan webview tab yang sedang disembunyikan.
     if skill_mode(&app) {
@@ -4142,6 +4348,12 @@ fn close_tab(app: AppHandle, tab_id: u64) {
 /// ditinggalkan. Profil aktif tidak pernah berubah di sini.
 #[tauri::command]
 fn set_skill_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: bool) {
+    // Halaman lokal lain (Skill/Komunitas/Tim/promo Mail) dan keluar
+    // ke profil sama-sama menggantikan webview mail: matikan mode
+    // mail dulu supaya webview-nya tidak menutupi halaman berikutnya.
+    // Frontend sudah menutupnya sebelum invoke ini; ini penjaga
+    // supaya urutan invoke yang lain pun tidak meninggalkan mail tampil.
+    turn_off_mail(&app);
     if visible {
         set_skill_mode_state(&app, true);
         for profile in store.snapshot() {
@@ -4192,16 +4404,76 @@ fn set_overlay_mode(app: AppHandle, store: State<'_, ProfileStore>, visible: boo
         for profile in store.snapshot() {
             apply_tab_visibility(&app, &profile.id, false);
         }
+        // Webview mail juga anak di area konten: sembunyikan selama
+        // modal/panel melayang tampil, mode mail-nya tidak berubah.
+        apply_mail_visibility(&app, false);
         if let Some(shell) = app.get_webview(MAIN_LABEL) {
             let _ = shell.set_focus();
         }
         emit_tabs_state(&app);
+    } else if mail_mode(&app) {
+        // Modal tutup saat mode mail: tampilkan lagi webview mail
+        // persis seperti ditinggalkan, bukan tab profil.
+        apply_mail_visibility(&app, false);
     } else if !skill_mode(&app) {
         if let Some(id) = active_id(&app) {
             apply_tab_visibility(&app, &id, false);
             emit_tabs_state(&app);
         }
     }
+}
+
+/// Tampilkan/sembunyikan webview Rustiverse Mail di area konten.
+/// Masuk mode mail: halaman lokal dianggap aktif (mode skill true,
+/// webview profil diparkir tanpa reload) dan webview mail dibuat
+/// bila belum ada — sesi sendiri, direct tanpa proxy profil, tidak
+/// memakai sesi Muse mana pun. Keluar mode mail hanya
+/// menyembunyikan webview mail (tetap hidup); yang tampil sesudahnya
+/// ditentukan pemanggil (promo Mail tetap mode skill, profil lewat
+/// `activate_profile`, halaman lokal lain lewat `set_skill_mode`).
+/// Async supaya pembuatan webview tidak deadlock di Windows, pola
+/// yang sama dengan `open_profile`.
+#[tauri::command]
+async fn set_mail_mode(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    visible: bool,
+) -> Result<(), String> {
+    if visible {
+        set_skill_mode_state(&app, true);
+        set_mail_mode_state(&app, true);
+        for profile in store.snapshot() {
+            apply_tab_visibility(&app, &profile.id, false);
+        }
+        if let Err(e) = ensure_mail_webview(&app, &store) {
+            // Gagal membuat webview mail: kembali ke promo Mail
+            // (mode skill tetap, profil tetap diparkir), error
+            // ditampilkan frontend di kartu promo.
+            set_mail_mode_state(&app, false);
+            if let Some(shell) = app.get_webview(MAIN_LABEL) {
+                let _ = shell.set_focus();
+            }
+            return Err(e);
+        }
+        apply_mail_visibility(&app, true);
+        if let Some(window) = app.get_window(MAIN_LABEL) {
+            let _ = window.set_title("Rustiverse Mail — Rustiverse");
+        }
+    } else {
+        turn_off_mail(&app);
+        if skill_mode(&app) {
+            // Balik ke halaman promo Mail: fokus ke shell supaya
+            // ketikan tidak masuk webview mail yang tersembunyi.
+            if let Some(shell) = app.get_webview(MAIN_LABEL) {
+                let _ = shell.set_focus();
+            }
+            if let Some(window) = app.get_window(MAIN_LABEL) {
+                let _ = window.set_title("Rustiverse Mail — Rustiverse");
+            }
+        }
+    }
+    notify_profiles_changed(&app);
+    Ok(())
 }
 
 /// Validasi URL tautan sumber katalog sebelum dibuka di browser sistem:
@@ -4493,26 +4765,15 @@ fn build_export_document(
     )
 }
 
-/// Ekspor profil + pengaturan ke file JSON di folder Downloads:
-/// `{app, schema_version, exported_at, settings:{theme, language},
-/// profiles:[{name, label, country, proxy_url}]}`. Proxy diekspor
-/// TANPA kredensial (`proxy_export`); sesi login, password, dan
-/// kode/serial supporter tidak pernah ikut. Ditulis Rust (bukan
-/// unduhan blob frontend) karena handler unduhan hanya terpasang di
-/// webview tab profil, bukan webview utama — file di Downloads
-/// adalah jalur yang pasti tersimpan di semua OS. Nama file unik,
-/// tidak menimpa ekspor lama.
-#[tauri::command]
-fn export_profiles(
-    app: AppHandle,
-    store: State<'_, ProfileStore>,
+/// Validasi pengaturan ekspor dari frontend (allowlist; nilai asing
+/// jatuh ke default, bukan ikut tertulis apa adanya) + cap waktu
+/// ekspor yang wajar. Dipakai ekspor polos dan terenkripsi.
+fn validate_export_settings(
     theme: String,
     language: String,
     sort_mode: Option<String>,
-    exported_at: String,
-) -> Result<ExportResult, String> {
-    // Pengaturan dari frontend divalidasi allowlist; nilai asing
-    // jatuh ke default, bukan ikut tertulis apa adanya.
+    exported_at: &str,
+) -> Result<(String, String, String, String), String> {
     let theme = if matches!(
         theme.as_str(),
         "pine" | "warm-paper" | "midnight-violet" | "mono-ink"
@@ -4533,11 +4794,34 @@ fn export_profiles(
     {
         return Err(err_code("export_invalid"));
     }
+    Ok((theme, language, sort_mode, exported_at.to_string()))
+}
+
+/// Ekspor profil + pengaturan ke file JSON di folder Downloads:
+/// `{app, schema_version, exported_at, settings:{theme, language},
+/// profiles:[{name, label, country, proxy_url}]}`. Proxy diekspor
+/// TANPA kredensial (`proxy_export`); sesi login, password, dan
+/// kode/serial supporter tidak pernah ikut. Ditulis Rust (bukan
+/// unduhan blob frontend) karena handler unduhan hanya terpasang di
+/// webview tab profil, bukan webview utama — file di Downloads
+/// adalah jalur yang pasti tersimpan di semua OS. Nama file unik,
+/// tidak menimpa ekspor lama.
+#[tauri::command]
+fn export_profiles(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    theme: String,
+    language: String,
+    sort_mode: Option<String>,
+    exported_at: String,
+) -> Result<ExportResult, String> {
+    let (theme, language, sort_mode, exported_at) =
+        validate_export_settings(theme, language, sort_mode, &exported_at)?;
     // snapshot() sudah urutan manual tampil (pinned dulu); nomor
     // ulang sort_order 0..n supaya file portabel dan stabil.
     let profiles = store.snapshot();
     let (document, redacted_count) =
-        build_export_document(&profiles, &theme, &language, &sort_mode, exported_at);
+        build_export_document(&profiles, &theme, &language, &sort_mode, &exported_at);
     let text =
         serde_json::to_string_pretty(&document).map_err(|e| err_code_detail("export_write", e))?;
     let dir = app
@@ -4562,6 +4846,527 @@ fn export_profiles(
         profile_count: profiles.len(),
         redacted_count,
     })
+}
+
+/// Hasil ekspor terenkripsi untuk frontend. `sessions_included`
+/// berarti pengguna meminta sesi ikut; kebenaran per profil ada di
+/// `profiles_with_sessions`/`profiles_without_sessions` (profil yang
+/// cookie-nya gagal dibaca atau memang kosong dihitung without,
+/// tidak pernah diklaim ikut).
+#[derive(Debug, Clone, Serialize)]
+struct EncryptedExportResult {
+    file_name: String,
+    profile_count: usize,
+    sessions_included: bool,
+    profiles_with_sessions: usize,
+    profiles_without_sessions: usize,
+    redacted_count: usize,
+}
+
+/// Pengaturan dari dokumen impor untuk frontend terapkan
+/// (tema/bahasa/sort hidup di frontend; Rust tidak menyimpannya).
+/// None = tidak ada/tidak valid di file, jangan disentuh.
+#[derive(Debug, Clone, Serialize)]
+struct ImportSettingsView {
+    theme: Option<String>,
+    language: Option<String>,
+    sort_mode: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ImportPreviewProfile {
+    name: String,
+    role: String,
+    pinned: bool,
+    sort_order: i64,
+    has_session: bool,
+    cookie_count: usize,
+}
+
+/// Pratinjau impor terenkripsi: cukup untuk dialog konfirmasi,
+/// tanpa cookie/proxy/passphrase. Plaintext hasil dekripsi hanya
+/// hidup di state Rust (`PendingEncryptedImport`) sampai
+/// `apply_encrypted_import` dengan token ini.
+#[derive(Debug, Clone, Serialize)]
+struct EncryptedImportPreview {
+    token: String,
+    profiles: Vec<ImportPreviewProfile>,
+    settings: ImportSettingsView,
+    sessions_included: bool,
+    invalid_count: usize,
+}
+
+/// Ringkasan `apply_encrypted_import`. `sessions_restored`/
+/// `sessions_failed` hanya menghitung profil yang benar-benar
+/// ditambahkan dan membawa cookie; profil yang dilewati batas tier
+/// tidak dicoba dipasang sesinya.
+#[derive(Debug, Clone, Serialize)]
+struct EncryptedImportSummary {
+    added: usize,
+    renamed: usize,
+    renamed_names: Vec<String>,
+    skipped_limit: usize,
+    skipped_invalid: usize,
+    failed: usize,
+    sessions_restored: usize,
+    sessions_failed: usize,
+    proxy_redacted: usize,
+    proxy_dropped: usize,
+    settings: ImportSettingsView,
+}
+
+/// Dokumen impor terdekripsi yang menunggu konfirmasi pengguna.
+/// Satu slot saja: pratinjau baru menggantikan yang lama. Token
+/// acak 32 byte sekali pakai, kedaluwarsa 10 menit; plaintext tidak
+/// pernah dikirim ke frontend dan tidak ditulis ke disk.
+struct PendingEncryptedImport(Mutex<Option<PendingImport>>);
+
+struct PendingImport {
+    token: String,
+    document: ImportDocument,
+    created_ms: u64,
+}
+
+const PENDING_IMPORT_TTL_MS: u64 = 10 * 60 * 1000;
+
+fn now_unix() -> i64 {
+    (now_ms() / 1000) as i64
+}
+
+fn session_cookie_from_native(
+    cookie: &tauri::webview::cookie::Cookie<'static>,
+    query_host: &str,
+) -> SessionCookie {
+    use tauri::webview::cookie::SameSite;
+    SessionCookie {
+        name: cookie.name().to_string(),
+        value: cookie.value().to_string(),
+        // Platform yang tidak melaporkan domain (host-only) disintesis
+        // dari host URL query; filter domain tetap menyaring hasilnya.
+        domain: cookie.domain().unwrap_or(query_host).to_string(),
+        path: cookie.path().unwrap_or("/").to_string(),
+        expires_unix: cookie
+            .expires_datetime()
+            .map(|expires| expires.unix_timestamp()),
+        secure: cookie.secure().unwrap_or(false),
+        http_only: cookie.http_only().unwrap_or(false),
+        same_site: cookie.same_site().map(|same_site| {
+            match same_site {
+                SameSite::Strict => "strict",
+                SameSite::Lax => "lax",
+                SameSite::None => "none",
+            }
+            .to_string()
+        }),
+    }
+}
+
+fn native_cookie_from_session(cookie: &SessionCookie) -> tauri::webview::cookie::Cookie<'static> {
+    use tauri::webview::cookie::{Cookie, SameSite};
+    // SameSite=None tanpa Secure ditolak browser; kedua domain sesi
+    // memang https-only, jadi Secure dipaksa untuk kombinasi itu.
+    let secure = cookie.secure || cookie.same_site.as_deref() == Some("none");
+    let mut builder = Cookie::build((cookie.name.clone(), cookie.value.clone()))
+        .domain(cookie.domain.clone())
+        .path(cookie.path.clone())
+        .secure(secure)
+        .http_only(cookie.http_only);
+    if let Some(same_site) = match cookie.same_site.as_deref() {
+        Some("strict") => Some(SameSite::Strict),
+        Some("lax") => Some(SameSite::Lax),
+        Some("none") => Some(SameSite::None),
+        _ => None,
+    } {
+        builder = builder.same_site(same_site);
+    }
+    if let Some(expires_unix) = cookie.expires_unix {
+        if let Ok(expires) =
+            tauri::webview::cookie::time::OffsetDateTime::from_unix_timestamp(expires_unix)
+        {
+            builder = builder.expires(expires);
+        }
+    }
+    builder.build()
+}
+
+/// Jalankan operasi cookie pada store profil yang benar: webview
+/// tab utama profil bila sudah hidup, selain itu webview sementara
+/// about:blank dengan profile_identifier (Windows/macOS) /
+/// data_directory (Linux, Windows ber-proxy) yang sama persis
+/// seperti webview tab profil, diparkir di luar jendela dan ditutup
+/// setelahnya. Tanpa proxy: about:blank tidak ada jaringan dan
+/// store cookie-nya sama; proxy tersimpan yang tidak valid pun
+/// tidak menghalangi baca/pasang cookie. Pemanggil wajib di thread
+/// terpisah dari UI (cookie Windows deadlock di command sinkron).
+fn with_profile_cookie_webview<T>(
+    app: &AppHandle,
+    store: &ProfileStore,
+    profile: &Profile,
+    operation: impl FnOnce(&tauri::Webview) -> Result<T, String>,
+) -> Result<T, String> {
+    if let Some(webview) = app.get_webview(&main_tab_label(&profile.id)) {
+        return operation(&webview);
+    }
+    let window = app
+        .get_window(MAIN_LABEL)
+        .ok_or_else(|| err_code("main_window_missing"))?;
+    let label = format!("cookie-io-{}-{:x}", profile.id, random_u64());
+    let mut builder = WebviewBuilder::new(
+        &label,
+        WebviewUrl::External("about:blank".parse().expect("about:blank valid")),
+    );
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        builder = builder.profile_identifier(profile_identifier(&profile.id));
+    }
+    builder = with_profile_data_dir(builder, store, profile)?;
+    let webview = window
+        .add_child(
+            builder,
+            LogicalPosition::new(-200.0, 0.0),
+            LogicalSize::new(1.0, 1.0),
+        )
+        .map_err(|e| err_code_detail("cookie_webview_failed", e))?;
+    let _ = webview.hide();
+    let result = operation(&webview);
+    let _ = webview.close();
+    result
+}
+
+/// Baca cookie sesi satu profil (hanya muse.ai + auth.meta.com,
+/// tersaring `sanitize_session_cookies`). Error dikembalikan apa
+/// adanya sebagai status per profil; pemanggil menghitungnya
+/// "tanpa sesi", bukan menggagalkan seluruh ekspor.
+fn read_profile_session_cookies(
+    app: &AppHandle,
+    store: &ProfileStore,
+    profile: &Profile,
+) -> Result<Vec<SessionCookie>, String> {
+    let cookies = with_profile_cookie_webview(app, store, profile, |webview| {
+        let mut collected = Vec::new();
+        for (url, host) in [
+            ("https://muse.ai/", "muse.ai"),
+            ("https://auth.meta.com/", "auth.meta.com"),
+        ] {
+            let url: tauri::Url = url.parse().expect("URL sesi valid");
+            let found = webview
+                .cookies_for_url(url)
+                .map_err(|e| err_code_detail("cookie_read_failed", e))?;
+            collected.extend(
+                found
+                    .iter()
+                    .map(|cookie| session_cookie_from_native(cookie, host)),
+            );
+        }
+        Ok(collected)
+    })?;
+    Ok(sanitize_session_cookies(cookies, now_unix()))
+}
+
+/// Pasang cookie sesi ke profil tujuan, best-effort per cookie:
+/// semua dicoba walau satu gagal. Ok hanya bila semuanya terpasang;
+/// kegagalan sebagian/seluruhnya Err supaya ringkasan jujur
+/// menghitung profil ini sessions_failed.
+fn install_profile_session_cookies(
+    app: &AppHandle,
+    store: &ProfileStore,
+    profile: &Profile,
+    cookies: &[SessionCookie],
+) -> Result<(), String> {
+    let cookies = sanitize_session_cookies(cookies.to_vec(), now_unix());
+    if cookies.is_empty() {
+        return Err(err_code("cookie_install_failed"));
+    }
+    with_profile_cookie_webview(app, store, profile, |webview| {
+        let mut failures = 0_usize;
+        for cookie in &cookies {
+            if webview
+                .set_cookie(native_cookie_from_session(cookie))
+                .is_err()
+            {
+                failures += 1;
+            }
+        }
+        if failures == 0 {
+            Ok(())
+        } else {
+            Err(err_code_detail("cookie_install_failed", failures))
+        }
+    })
+}
+
+/// Ekspor terenkripsi .rvsx ke Downloads: dokumen schema 1 yang
+/// sama seperti `export_profiles`, selalu terenkripsi passphrase
+/// (min 12 karakter), cookie sesi hanya bila `include_sessions`.
+/// Profil yang cookie-nya gagal dibaca tetap diekspor tanpa sesi
+/// dan dihitung jujur. Seluruh pekerjaan (cookie + PBKDF2) di
+/// thread blocking terpisah: command async supaya cookie Windows
+/// tidak deadlock dan UI tidak membeku.
+#[tauri::command]
+async fn export_profiles_encrypted(
+    app: AppHandle,
+    theme: String,
+    language: String,
+    sort_mode: Option<String>,
+    exported_at: String,
+    include_sessions: bool,
+    passphrase: String,
+) -> Result<EncryptedExportResult, String> {
+    validate_passphrase(&passphrase)?;
+    let (theme, language, sort_mode, exported_at) =
+        validate_export_settings(theme, language, sort_mode, &exported_at)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<ProfileStore>();
+        let profiles = store.snapshot();
+        let (mut document, redacted_count) =
+            build_export_document(&profiles, &theme, &language, &sort_mode, &exported_at);
+        let mut profiles_with_sessions = 0_usize;
+        if include_sessions {
+            if let Some(entries) = document
+                .get_mut("profiles")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for (profile, entry) in profiles.iter().zip(entries.iter_mut()) {
+                    match read_profile_session_cookies(&app, &store, profile) {
+                        Ok(cookies) if !cookies.is_empty() => {
+                            if let Some(object) = entry.as_object_mut() {
+                                object.insert(
+                                    "session_cookies".to_string(),
+                                    serde_json::to_value(&cookies)
+                                        .unwrap_or(serde_json::Value::Null),
+                                );
+                                profiles_with_sessions += 1;
+                            }
+                        }
+                        // Kosong atau gagal baca: profil diekspor
+                        // tanpa sesi, dihitung without di bawah.
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if let Some(root) = document.as_object_mut() {
+            root.insert(
+                "sessions_included".to_string(),
+                serde_json::Value::Bool(include_sessions),
+            );
+        }
+        let envelope = encrypt_export_document(&document, &passphrase)?;
+        let dir = app
+            .path()
+            .download_dir()
+            .map_err(|e| err_code_detail("export_write", e))?;
+        fs::create_dir_all(&dir).map_err(|e| err_code_detail("export_write", e))?;
+        let stamp: String = exported_at
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(15)
+            .collect();
+        let base = if stamp.is_empty() {
+            "rustiverse-profiles.rvsx".to_string()
+        } else {
+            format!("rustiverse-profiles-{stamp}.rvsx")
+        };
+        let file_name = unique_download_name(&base, |name| dir.join(name).exists());
+        fs::write(dir.join(&file_name), envelope)
+            .map_err(|e| err_code_detail("export_write", e))?;
+        Ok(EncryptedExportResult {
+            file_name,
+            profile_count: profiles.len(),
+            sessions_included: include_sessions,
+            profiles_with_sessions,
+            profiles_without_sessions: profiles.len() - profiles_with_sessions,
+            redacted_count,
+        })
+    })
+    .await
+    .map_err(|_| err_code("export_write"))?
+}
+
+/// Dekripsi file .rvsx dan kembalikan pratinjau konfirmasi.
+/// Plaintext hanya disimpan di state Rust di balik token acak
+/// sekali pakai; frontend tidak pernah menerima cookie/proxy/
+/// passphrase balik. Passphrase salah = `err:encrypted_export_auth_failed`.
+#[tauri::command]
+async fn decrypt_import_preview(
+    app: AppHandle,
+    file_text: String,
+    passphrase: String,
+) -> Result<EncryptedImportPreview, String> {
+    validate_passphrase(&passphrase)?;
+    if file_text.chars().count() > encrypted_export::MAX_ENVELOPE_CHARS {
+        return Err(err_code("encrypted_export_too_large"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let document_value = decrypt_export_envelope(&file_text, &passphrase)?;
+        let document = parse_import_document(&document_value, now_unix())?;
+        let mut token_bytes = [0_u8; 32];
+        getrandom::fill(&mut token_bytes).map_err(|_| err_code("encrypted_export_random"))?;
+        let token: String = token_bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let preview = EncryptedImportPreview {
+            token: token.clone(),
+            profiles: document
+                .profiles
+                .iter()
+                .map(|profile| ImportPreviewProfile {
+                    name: profile.name.clone(),
+                    role: profile.role.clone(),
+                    pinned: profile.pinned,
+                    sort_order: profile.sort_order,
+                    has_session: !profile.session_cookies.is_empty(),
+                    cookie_count: profile.session_cookies.len(),
+                })
+                .collect(),
+            settings: ImportSettingsView {
+                theme: document.theme.clone(),
+                language: document.language.clone(),
+                sort_mode: document.sort_mode.clone(),
+            },
+            sessions_included: document.sessions_included,
+            invalid_count: document.invalid_count,
+        };
+        *app.state::<PendingEncryptedImport>()
+            .0
+            .lock()
+            .expect("kunci impor tertunda") = Some(PendingImport {
+            token,
+            document,
+            created_ms: now_ms(),
+        });
+        Ok(preview)
+    })
+    .await
+    .map_err(|_| err_code("import_invalid"))?
+}
+
+/// Terapkan impor terenkripsi yang sudah dipratinjau: buat profil
+/// baru menghormati batas tier supporter (profil berlebih dilewati
+/// dan dihitung), nama bentrok diganti (2)/(3), urutan/pin/peran/
+/// catatan/label+proxy tanpa kredensial dipertahankan, cookie sesi
+/// dipasang per profil best-effort. Token sekali pakai: terhapus
+/// setelah apply maupun gagal (termasuk token salah/kedaluwarsa).
+/// Pengaturan dikembalikan untuk frontend terapkan.
+#[tauri::command]
+async fn apply_encrypted_import(
+    app: AppHandle,
+    token: String,
+) -> Result<EncryptedImportSummary, String> {
+    // Ambil pending lebih dulu: apa pun hasil validasi di bawah,
+    // token tidak bisa dipakai dua kali.
+    let pending = app
+        .state::<PendingEncryptedImport>()
+        .0
+        .lock()
+        .expect("kunci impor tertunda")
+        .take();
+    let Some(pending) = pending else {
+        return Err(err_code("import_token_invalid"));
+    };
+    if pending.token != token {
+        return Err(err_code("import_token_invalid"));
+    }
+    if now_ms().saturating_sub(pending.created_ms) > PENDING_IMPORT_TTL_MS {
+        return Err(err_code("import_token_expired"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<ProfileStore>();
+        let supporter = app.state::<SupporterStore>();
+        let document = pending.document;
+        let mut summary = EncryptedImportSummary {
+            added: 0,
+            renamed: 0,
+            renamed_names: Vec::new(),
+            skipped_limit: 0,
+            skipped_invalid: document.invalid_count,
+            failed: 0,
+            sessions_restored: 0,
+            sessions_failed: 0,
+            proxy_redacted: 0,
+            proxy_dropped: 0,
+            settings: ImportSettingsView {
+                theme: document.theme.clone(),
+                language: document.language.clone(),
+                sort_mode: document.sort_mode.clone(),
+            },
+        };
+        // Buat semua profil dalam satu kunci + satu simpan, supaya
+        // batas tier dan nama bentrok konsisten terhadap sesama
+        // impor. Cookie dipasang sesudahnya di luar kunci.
+        let created: Vec<(Profile, Vec<SessionCookie>)> = {
+            let mut profiles = store.profiles.lock().expect("kunci profil");
+            normalize_profile_order(&mut profiles);
+            let limit = rustiverse_core::account_limit(supporter.tier());
+            let mut taken: HashSet<String> = profiles
+                .iter()
+                .map(|profile| duplicate_name_key(&profile.name))
+                .collect();
+            let mut next_order = profiles.iter().map(|p| p.sort_order).max().unwrap_or(-1) + 1;
+            let mut next = profiles.clone();
+            let mut created = Vec::new();
+            for entry in &document.profiles {
+                if limit.is_some_and(|limit| next.len() >= limit) {
+                    summary.skipped_limit += 1;
+                    continue;
+                }
+                let Some(final_name) = unique_import_name(&entry.name, &taken) else {
+                    summary.failed += 1;
+                    continue;
+                };
+                taken.insert(duplicate_name_key(&final_name));
+                if final_name != entry.name {
+                    summary.renamed += 1;
+                    summary.renamed_names.push(final_name.clone());
+                }
+                if entry.proxy_redacted {
+                    summary.proxy_redacted += 1;
+                }
+                if entry.proxy_dropped {
+                    summary.proxy_dropped += 1;
+                }
+                let profile = Profile {
+                    id: rustiverse_core::make_profile_id(now_ms(), random_u64()),
+                    name: final_name,
+                    created_at_ms: now_ms(),
+                    proxy_url: entry.proxy_url.clone(),
+                    proxy_label: entry.label.clone(),
+                    proxy_country: entry.country.clone(),
+                    zoom: default_zoom(),
+                    role: entry.role.clone(),
+                    task_note: entry.task_note.clone(),
+                    // Menempel setelah profil existing; urutan
+                    // relatif + pin dari file dipertahankan karena
+                    // dokumen sudah urut pinned-lalu-sort_order.
+                    sort_order: next_order,
+                    pinned: entry.pinned,
+                    last_used_at_ms: 0,
+                };
+                next_order += 1;
+                next.push(profile.clone());
+                created.push((profile, entry.session_cookies.clone()));
+            }
+            if !created.is_empty() {
+                store.save(&next)?;
+                *profiles = next;
+            }
+            created
+        };
+        summary.added = created.len();
+        for (profile, cookies) in &created {
+            if cookies.is_empty() {
+                continue;
+            }
+            match install_profile_session_cookies(&app, &store, profile, cookies) {
+                Ok(()) => summary.sessions_restored += 1,
+                Err(_) => summary.sessions_failed += 1,
+            }
+        }
+        if summary.added > 0 {
+            notify_profiles_changed(&app);
+        }
+        Ok(summary)
+    })
+    .await
+    .map_err(|_| err_code("import_invalid"))?
 }
 
 /// Simpan zoom satu profil (persisten di profiles.json) dan terapkan
@@ -4677,10 +5482,12 @@ pub fn run() {
             app.manage(ActiveProfile(Mutex::new(None)));
             app.manage(SkillMode(Mutex::new(false)));
             app.manage(OverlayMode(Mutex::new(false)));
+            app.manage(MailMode(Mutex::new(MailState::default())));
             app.manage(Tabs(Mutex::new(HashMap::new())));
             app.manage(ActivityTracker(Mutex::new(HashMap::new())));
             app.manage(Downloads(Mutex::new(HashMap::new())));
             app.manage(UiLang(Mutex::new("en".to_string())));
+            app.manage(PendingEncryptedImport(Mutex::new(None)));
 
             // Webview tab mengikuti ukuran jendela: sidebar, toolbar,
             // dan bar tab tetap, area konten yang berubah.
@@ -4794,8 +5601,12 @@ pub fn run() {
             close_tab,
             set_skill_mode,
             set_overlay_mode,
+            set_mail_mode,
             open_external_url,
             export_profiles,
+            export_profiles_encrypted,
+            decrypt_import_preview,
+            apply_encrypted_import,
             set_profile_zoom,
             get_memory_settings,
             set_memory_settings,
@@ -5767,6 +6578,19 @@ mod tests {
             profile_identifier("rv123xabc"),
             profile_identifier("rv456xdef")
         );
+    }
+
+    #[test]
+    fn mail_webview_identity_is_separate_from_profiles() {
+        // Sesi mail tidak boleh berbagi identifier dengan profil
+        // Muse mana pun, dan labelnya beda dari shell/tab profil.
+        assert_ne!(
+            profile_identifier(MAIL_PROFILE_SEED),
+            profile_identifier("rv123xabc")
+        );
+        assert_ne!(MAIL_LABEL, MAIN_LABEL);
+        assert!(!MAIL_LABEL.starts_with("tab-"));
+        assert_eq!(MAIL_URL, "https://mail.rustiverse.my.id");
     }
     #[test]
     fn session_delete_retries_until_lock_releases() {

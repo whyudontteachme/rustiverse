@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-mail-mode"
+description = "Enables the set_mail_mode command without any pre-configured scope."
+commands.allow = ["set_mail_mode"]
+
+[[permission]]
+identifier = "deny-set-mail-mode"
+description = "Denies the set_mail_mode command without any pre-configured scope."
+commands.deny = ["set_mail_mode"]

@@ -149,6 +149,46 @@ final class Strings {
         put("team_back_cd", "Back", "Kembali");
         put("team_card_cd", "Profile %1$s, tap to open",
                 "Profil %1$s, ketuk untuk membuka");
+        put("mail_button", "✉ Mail  ›", "✉ Mail  ›");
+        put("mail_new_badge", "NEW", "BARU");
+        put("mail_caption",
+                "Your persistent mailbox @rustiverse.my.id, in its own session.",
+                "Mailbox persisten @rustiverse.my.id milikmu, di sesi sendiri.");
+        put("mail_promo_title", "✉ Rustiverse Mail", "✉ Rustiverse Mail");
+        put("mail_promo_text",
+                "Your own persistent mailbox @rustiverse.my.id — sign back in "
+                        + "anytime with the same address, right inside Rustiverse.",
+                "Mailbox persisten @rustiverse.my.id milikmu sendiri — masuk lagi "
+                        + "kapan pun dengan alamat yang sama, langsung di dalam Rustiverse.");
+        put("mail_chip_free", "Free · 3 addresses", "Gratis · 3 alamat");
+        put("mail_chip_invite", "Invite via Telegram",
+                "Undangan via Telegram");
+        put("mail_chip_plus", "Plus · no ads", "Plus · tanpa iklan");
+        put("mail_open", "Open Mail →", "Buka Mail →");
+        put("mail_title", "Rustiverse Mail", "Rustiverse Mail");
+        put("mail_subtitle", "MAIL.RUSTIVERSE.MY.ID",
+                "MAIL.RUSTIVERSE.MY.ID");
+        put("mail_back_cd", "Back", "Kembali");
+        put("mail_reload_cd", "Reload mail", "Muat ulang mail");
+        put("mail_session_note",
+                "Mail runs in its own isolated session with a direct "
+                        + "connection — it never uses a Muse profile's login "
+                        + "or proxy. Registration is invite-only via Telegram "
+                        + "@btwpay_id.",
+                "Mail berjalan di sesi terisolasi sendiri dengan koneksi "
+                        + "langsung — tidak pernah memakai login atau proxy "
+                        + "profil Muse. Pendaftaran hanya lewat undangan via "
+                        + "Telegram @btwpay_id.");
+        put("mail_proxy_error",
+                "Mail was not opened: the profile proxy route could not be "
+                        + "cleared, and Mail must connect directly. Try again.",
+                "Mail tidak dibuka: rute proxy profil gagal dibersihkan, "
+                        + "padahal Mail harus terhubung langsung. Coba lagi.");
+        put("mail_load_error",
+                "Mail could not be loaded. Check your connection, then "
+                        + "reload — or open mail.rustiverse.my.id in your browser.",
+                "Mail gagal dimuat. Cek koneksimu, lalu muat ulang — atau "
+                        + "buka mail.rustiverse.my.id di browser.");
         put("sort_label", "Sort: %1$s  ▾", "Urutkan: %1$s  ▾");
         put("sort_title", "Sort profiles", "Urutkan profil");
         put("sort_manual", "Manual", "Manual");
@@ -1048,14 +1088,18 @@ final class Strings {
                 "Save profile names, roles, order, pins, proxy routes, "
                         + "theme, language and sort "
                         + "to a JSON file, or restore them from one. "
-                        + "Login sessions, passwords and supporter codes "
-                        + "are never included \u2014 imported profiles "
+                        + "Login sessions are only included if you choose the "
+                        + "encrypted move export and tick them; "
+                        + "passwords and supporter codes are never "
+                        + "included \u2014 plain imported profiles "
                         + "start logged out.",
                 "Simpan nama profil, peran, urutan, pin, rute proxy, "
                         + "tema, bahasa dan sort ke "
                         + "file JSON, atau pulihkan dari file seperti itu. "
-                        + "Sesi login, password dan kode supporter tidak "
-                        + "pernah ikut \u2014 profil hasil impor mulai "
+                        + "Sesi login hanya ikut bila kamu memilih ekspor "
+                        + "pindah terenkripsi dan mencentangnya; "
+                        + "password dan kode supporter tidak pernah "
+                        + "ikut \u2014 profil hasil impor polos mulai "
                         + "dalam keadaan belum login.");
         put("backup_export_redacted_title",
                 "Proxy credentials removed",
@@ -1118,6 +1162,121 @@ final class Strings {
         put("backup_import_settings_applied",
                 "Theme/language/profile sort from the file were applied.",
                 "Tema/bahasa/urutan profil dari file diterapkan.");
+
+        // --- Ekspor terenkripsi "pindah perangkat" + impor .rvsx ---
+        put("backup_export_dialog_title",
+                "Export profiles",
+                "Ekspor profil");
+        put("backup_export_dialog_sub",
+                "Choose what leaves this device. Nothing is uploaded "
+                        + "\u2014 the file stays yours.",
+                "Pilih apa yang keluar dari perangkat ini. Tidak ada "
+                        + "yang diunggah \u2014 file-nya tetap milikmu.");
+        put("backup_export_plain",
+                "Profiles only (recommended) \u2014 names, roles, "
+                        + "task notes, order & pins. No login sessions.",
+                "Profil saja (disarankan) \u2014 nama, peran, catatan "
+                        + "tugas, urutan & pin. Tanpa sesi login.");
+        put("backup_export_move",
+                "Move to another device (encrypted) \u2014 sealed "
+                        + "with your passphrase. PC to Android and back.",
+                "Pindah ke perangkat lain (terenkripsi) \u2014 "
+                        + "disegel passphrase-mu. PC ke Android dan "
+                        + "sebaliknya.");
+        put("backup_include_sessions",
+                "Include login sessions",
+                "Sertakan sesi login");
+        put("backup_include_sessions_hint",
+                "Off by default \u2014 only tick this when moving to "
+                        + "your own device. Best-effort: the server may "
+                        + "still ask you to sign in again.",
+                "Mati secara default \u2014 centang hanya saat pindah "
+                        + "ke perangkatmu sendiri. Best-effort: server "
+                        + "bisa tetap meminta login lagi.");
+        put("backup_passphrase_label",
+                "Passphrase (min. 12 characters)",
+                "Passphrase (min. 12 karakter)");
+        put("backup_passphrase_confirm_label",
+                "Confirm passphrase",
+                "Ulangi passphrase");
+        put("backup_passphrase_too_short",
+                "Passphrase must be at least 12 characters.",
+                "Passphrase minimal 12 karakter.");
+        put("backup_passphrase_mismatch",
+                "Passphrases do not match.",
+                "Passphrase tidak sama.");
+        put("backup_export_danger",
+                "This file is equal to the password of every account "
+                        + "inside it. Anyone who gets the file and the "
+                        + "passphrase can sign in as you \u2014 no email "
+                        + "code needed. Never send it through chat or "
+                        + "email, delete it after importing, and "
+                        + "remember: there is no recovery if you forget "
+                        + "the passphrase. Passwords, proxy credentials, "
+                        + "supporter codes and cookies from sites other "
+                        + "than muse.ai & auth.meta.com are never "
+                        + "included.",
+                "File ini setara password semua akun di dalamnya. "
+                        + "Siapa pun yang dapat file dan passphrase-nya "
+                        + "bisa login sebagai kamu \u2014 tanpa kode "
+                        + "email. Jangan pernah kirim lewat chat atau "
+                        + "email, hapus setelah impor, dan ingat: tidak "
+                        + "ada pemulihan kalau passphrase lupa. Password, "
+                        + "kredensial proxy, kode supporter dan cookie "
+                        + "situs selain muse.ai & auth.meta.com tidak "
+                        + "pernah ikut.");
+        put("backup_export_encrypted_button",
+                "Export encrypted file",
+                "Ekspor file terenkripsi");
+        put("backup_export_encrypted_done",
+                "Encrypted export saved: %1$d profile(s), sessions "
+                        + "for %2$d, without sessions for %3$d. Delete "
+                        + "the file after importing it on your other "
+                        + "device.",
+                "Ekspor terenkripsi tersimpan: %1$d profil, sesi "
+                        + "untuk %2$d, tanpa sesi untuk %3$d. Hapus "
+                        + "file-nya setelah diimpor di perangkat lain.");
+        put("backup_import_encrypted_title",
+                "Import encrypted file",
+                "Impor file terenkripsi");
+        put("backup_import_decrypt_button",
+                "Unlock preview",
+                "Buka pratinjau");
+        put("backup_import_preview_title",
+                "Preview \u2014 %1$d profile(s). Order & pins are "
+                        + "kept. Sessions are best-effort: if the "
+                        + "server rejects a moved session, that profile "
+                        + "still imports and asks you to sign in again.",
+                "Pratinjau \u2014 %1$d profil. Urutan & pin "
+                        + "dipertahankan. Sesi best-effort: kalau server "
+                        + "menolak sesi pindahan, profil itu tetap "
+                        + "terimpor dan meminta login lagi.");
+        put("backup_import_preview_session",
+                "session included",
+                "sesi ikut");
+        put("backup_import_preview_no_session",
+                "no session",
+                "tanpa sesi");
+        put("backup_import_sessions_restored",
+                "Sessions restored for %1$d profile(s), not restored "
+                        + "for %2$d (sign in again there).",
+                "Sesi pulih untuk %1$d profil, tidak pulih untuk "
+                        + "%2$d (login lagi di sana).");
+        put("backup_encrypted_auth_failed",
+                "Wrong passphrase, or the file was changed \u2014 "
+                        + "nothing was imported.",
+                "Passphrase salah, atau file-nya diubah \u2014 tidak "
+                        + "ada yang diimpor.");
+        put("backup_encrypted_invalid",
+                "That encrypted file is not valid \u2014 nothing "
+                        + "was imported.",
+                "File terenkripsi itu tidak valid \u2014 tidak ada "
+                        + "yang diimpor.");
+        put("backup_encrypted_unsupported",
+                "That encrypted file uses a newer format this "
+                        + "version cannot open.",
+                "File terenkripsi itu memakai format lebih baru yang "
+                        + "belum bisa dibuka versi ini.");
         put("backup_import_nothing",
                 "No profiles were added.",
                 "Tidak ada profil yang ditambahkan.");

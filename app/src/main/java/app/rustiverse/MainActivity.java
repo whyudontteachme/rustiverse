@@ -19,6 +19,8 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -66,8 +68,13 @@ public class MainActivity extends Activity {
     private final List<Button> memoryProfileMinuteButtons =
             new ArrayList<>();
     private final Runnable memoryListener = () -> refreshList();
-    // JSON ekspor yang menunggu tujuan file dari SAF (CreateDocument).
+    // JSON/envelope ekspor yang menunggu tujuan file dari SAF
+    // (CreateDocument). Envelope terenkripsi aman disimpan sementara;
+    // passphrase tidak pernah disimpan di field/state.
     private String pendingExportJson;
+    private String pendingExportFileName = "rustiverse-backup.json";
+    private String pendingExportMime = "application/json";
+    private String pendingExportDoneMessage;
 
     private static final int REQUEST_EXPORT = 4101;
     private static final int REQUEST_IMPORT = 4102;
@@ -220,6 +227,14 @@ public class MainActivity extends Activity {
         community.setOnClickListener(v ->
                 startActivity(new Intent(this, CommunityActivity.class)));
 
+        // Baris menu kedua: Tim Profil + Mail, supaya empat menu
+        // tidak berdesakan dalam satu baris di layar sempit.
+        LinearLayout menuRow2 = new LinearLayout(this);
+        menuRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams menuRow2Params = matchWrap();
+        menuRow2Params.topMargin = Theme.dp(this, 10);
+        body.addView(menuRow2, menuRow2Params);
+
         // Tim Profil: kartu semua profil, untuk semua pengguna
         // (tanpa gating supporter).
         Button team = new Button(this);
@@ -229,21 +244,61 @@ public class MainActivity extends Activity {
         team.setTypeface(Typeface.DEFAULT_BOLD);
         team.setAllCaps(false);
         team.setBackground(theme.surface(16, this));
-        LinearLayout.LayoutParams teamParams = new LinearLayout.LayoutParams(
-                0, Theme.dp(this, 56), 1f);
-        teamParams.leftMargin = Theme.dp(this, 10);
-        menuRow.addView(team, teamParams);
+        menuRow2.addView(team, new LinearLayout.LayoutParams(
+                0, Theme.dp(this, 56), 1f));
         team.setOnClickListener(v ->
                 startActivity(new Intent(this, TeamActivity.class)));
+
+        // Mail: webmail Rustiverse Mail di MailActivity dengan sesi
+        // WebView sendiri, badge NEW melayang di pojok tombol.
+        FrameLayout mailWrap = new FrameLayout(this);
+        LinearLayout.LayoutParams mailParams = new LinearLayout.LayoutParams(
+                0, Theme.dp(this, 56), 1f);
+        mailParams.leftMargin = Theme.dp(this, 10);
+        menuRow2.addView(mailWrap, mailParams);
+        Button mail = new Button(this);
+        mail.setText(Strings.t(this, "mail_button"));
+        mail.setTextSize(16);
+        mail.setTextColor(theme.accentSoft);
+        mail.setTypeface(Typeface.DEFAULT_BOLD);
+        mail.setAllCaps(false);
+        mail.setBackground(theme.surface(16, this));
+        mail.setContentDescription(Strings.t(this, "mail_button")
+                + " (" + Strings.t(this, "mail_new_badge") + ")");
+        mailWrap.addView(mail, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        mail.setOnClickListener(v ->
+                startActivity(new Intent(this, MailActivity.class)));
+        TextView mailBadge = text(Strings.t(this, "mail_new_badge"),
+                10, theme.accentInk, true);
+        mailBadge.setTypeface(theme.labelTypeface());
+        mailBadge.setLetterSpacing(0.08f);
+        mailBadge.setPadding(Theme.dp(this, 7), Theme.dp(this, 2),
+                Theme.dp(this, 7), Theme.dp(this, 2));
+        mailBadge.setBackground(theme.filled(theme.accent, 999, this));
+        mailBadge.setClickable(false);
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        badgeParams.topMargin = Theme.dp(this, 6);
+        badgeParams.rightMargin = Theme.dp(this, 8);
+        mailWrap.addView(mailBadge, badgeParams);
 
         TextView skillsCaption = text(
                 Strings.t(this, "skills_caption") + "\n"
                         + Strings.t(this, "community_caption") + "\n"
-                        + Strings.t(this, "team_caption"),
+                        + Strings.t(this, "team_caption") + "\n"
+                        + Strings.t(this, "mail_caption"),
                 13, theme.muted, false);
         skillsCaption.setGravity(Gravity.CENTER);
         skillsCaption.setPadding(0, Theme.dp(this, 8), 0, 0);
         body.addView(skillsCaption);
+
+        // Kartu promo Rustiverse Mail (sama seperti desktop):
+        // tombolnya membuka MailActivity, sesi terpisah dari profil.
+        body.addView(mailPromoCard());
 
         // Baris supporter: badge tier bila sudah supporter/
         // unlimited + link kecil untuk membuka dialog supporter kapan
@@ -1257,6 +1312,97 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    /**
+     * Kartu promo Rustiverse Mail di layar utama: judul + badge NEW,
+     * penjelasan mailbox persisten, chip Free/undangan/Plus, tombol
+     * Open Mail ke MailActivity (sesi WebView khusus, bukan profil
+     * Muse mana pun), dan catatan sesi terisolasi + undangan.
+     */
+    private View mailPromoCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Theme.dp(this, 16), Theme.dp(this, 16),
+                Theme.dp(this, 16), Theme.dp(this, 16));
+        card.setBackground(theme.card(true, 16, this));
+        LinearLayout.LayoutParams cp = matchWrap();
+        cp.topMargin = Theme.dp(this, 14);
+        card.setLayoutParams(cp);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(Strings.t(this, "mail_promo_title"),
+                20, theme.text, true);
+        titleRow.addView(title);
+        TextView badge = text(Strings.t(this, "mail_new_badge"),
+                10, theme.accentInk, true);
+        badge.setTypeface(theme.labelTypeface());
+        badge.setLetterSpacing(0.08f);
+        badge.setPadding(Theme.dp(this, 8), Theme.dp(this, 3),
+                Theme.dp(this, 8), Theme.dp(this, 3));
+        badge.setBackground(theme.filled(theme.accent, 999, this));
+        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeParams.leftMargin = Theme.dp(this, 10);
+        titleRow.addView(badge, badgeParams);
+        card.addView(titleRow);
+
+        TextView promoText = text(Strings.t(this, "mail_promo_text"),
+                14, theme.muted, false);
+        promoText.setLineSpacing(0, 1.3f);
+        promoText.setPadding(0, Theme.dp(this, 8), 0, 0);
+        card.addView(promoText);
+
+        android.widget.HorizontalScrollView chipsScroll =
+                new android.widget.HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setPadding(0, Theme.dp(this, 12), 0, Theme.dp(this, 2));
+        chips.addView(mailChip(Strings.t(this, "mail_chip_free")));
+        chips.addView(mailChip(Strings.t(this, "mail_chip_invite")));
+        chips.addView(mailChip(Strings.t(this, "mail_chip_plus")));
+        chipsScroll.addView(chips);
+        card.addView(chipsScroll);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionsParams = matchWrap();
+        actionsParams.topMargin = Theme.dp(this, 12);
+        card.addView(actions, actionsParams);
+        Button open = primaryButton(Strings.t(this, "mail_open"));
+        actions.addView(open, new LinearLayout.LayoutParams(
+                0, Theme.dp(this, 52), 1f));
+        open.setOnClickListener(v ->
+                startActivity(new Intent(this, MailActivity.class)));
+        TextView domain = text("mail.rustiverse.my.id", 13, theme.muted, false);
+        domain.setPadding(Theme.dp(this, 12), 0, 0, 0);
+        actions.addView(domain);
+
+        TextView note = text(Strings.t(this, "mail_session_note"),
+                12, theme.muted, false);
+        note.setLineSpacing(0, 1.3f);
+        note.setPadding(0, Theme.dp(this, 12), 0, 0);
+        card.addView(note);
+        return card;
+    }
+
+    private TextView mailChip(String label) {
+        TextView chip = text(label, 13, theme.text, false);
+        chip.setPadding(Theme.dp(this, 12), Theme.dp(this, 6),
+                Theme.dp(this, 12), Theme.dp(this, 6));
+        GradientDrawable bg = theme.surface(999, this);
+        chip.setBackground(bg);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.rightMargin = Theme.dp(this, 8);
+        chip.setLayoutParams(params);
+        return chip;
+    }
+
     private View warningBox(String message) {
         TextView warn = text(Strings.t(this, "warning_prefix") + message,
                 14, theme.warnText, false);
@@ -1383,9 +1529,179 @@ public class MainActivity extends Activity {
      * Bangun JSON ekspor dulu; bila ada kredensial proxy yang dibuang,
      * beri tahu dan minta konfirmasi sebelum pemilih file dibuka.
      */
+    /**
+     * Dialog pilihan ekspor: default "Profil saja" (JSON polos tanpa
+     * sesi, perilaku lama). Mode pindah terenkripsi meminta passphrase
+     * + konfirmasi; checkbox sesi default mati. Passphrase hanya hidup
+     * di EditText dialog dan dibersihkan saat dialog tutup.
+     */
     private void startExport() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = Theme.dp(this, 20);
+        form.setPadding(pad, Theme.dp(this, 8), pad, Theme.dp(this, 8));
+        scroll.addView(form);
+        form.addView(text(Strings.t(this, "backup_export_dialog_sub"),
+                14, theme.muted, false));
+
+        RadioGroup modes = new RadioGroup(this);
+        modes.setOrientation(RadioGroup.VERTICAL);
+        RadioButton plain = new RadioButton(this);
+        plain.setText(Strings.t(this, "backup_export_plain"));
+        plain.setTextColor(theme.text);
+        plain.setChecked(true);
+        RadioButton move = new RadioButton(this);
+        move.setText(Strings.t(this, "backup_export_move"));
+        move.setTextColor(theme.text);
+        modes.addView(plain);
+        modes.addView(move);
+        form.addView(modes);
+
+        LinearLayout moveFields = new LinearLayout(this);
+        moveFields.setOrientation(LinearLayout.VERTICAL);
+        moveFields.setVisibility(View.GONE);
+        CheckBox includeSessions = new CheckBox(this);
+        includeSessions.setText(Strings.t(this, "backup_include_sessions"));
+        includeSessions.setTextColor(theme.text);
+        includeSessions.setChecked(false);
+        moveFields.addView(includeSessions);
+        moveFields.addView(text(
+                Strings.t(this, "backup_include_sessions_hint"),
+                13, theme.muted, false));
+        moveFields.addView(text(
+                Strings.t(this, "backup_passphrase_label"),
+                13, theme.muted, true));
+        EditText passphrase = new EditText(this);
+        passphrase.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passphrase.setTextColor(theme.text);
+        moveFields.addView(passphrase, matchWrap());
+        moveFields.addView(text(
+                Strings.t(this, "backup_passphrase_confirm_label"),
+                13, theme.muted, true));
+        EditText confirm = new EditText(this);
+        confirm.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        confirm.setTextColor(theme.text);
+        moveFields.addView(confirm, matchWrap());
+        TextView danger = text(
+                Strings.t(this, "backup_export_danger"),
+                13, theme.warnText, true);
+        danger.setPadding(Theme.dp(this, 12), Theme.dp(this, 10),
+                Theme.dp(this, 12), Theme.dp(this, 10));
+        GradientDrawable dangerBg = theme.filled(theme.warnBg, 12, this);
+        dangerBg.setStroke(Math.max(1, Theme.dp(this, 1)),
+                theme.warnBorder);
+        danger.setBackground(dangerBg);
+        LinearLayout.LayoutParams dangerParams = matchWrap();
+        dangerParams.topMargin = Theme.dp(this, 10);
+        moveFields.addView(danger, dangerParams);
+        form.addView(moveFields);
+        modes.setOnCheckedChangeListener((group, checkedId) ->
+                moveFields.setVisibility(checkedId == move.getId()
+                        ? View.VISIBLE : View.GONE));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(Strings.t(this, "backup_export_dialog_title"))
+                .setView(scroll)
+                .setPositiveButton(Strings.t(this, "backup_export_button"),
+                        null)
+                .setNegativeButton(Strings.t(this, "cancel"), null)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            passphrase.setText("");
+            confirm.setText("");
+        });
+        dialog.show();
+        theme.styleDialog(dialog, this);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    if (!move.isChecked()) {
+                        dialog.dismiss();
+                        startPlainExport();
+                        return;
+                    }
+                    String pass = passphrase.getText().toString();
+                    if (pass.codePointCount(0, pass.length()) < 12) {
+                        Toast.makeText(this, Strings.t(this,
+                                "backup_passphrase_too_short"),
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (!pass.equals(confirm.getText().toString())) {
+                        Toast.makeText(this, Strings.t(this,
+                                "backup_passphrase_mismatch"),
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    boolean sessions = includeSessions.isChecked();
+                    dialog.dismiss();
+                    startEncryptedExport(sessions, pass);
+                });
+    }
+
+    private void startEncryptedExport(boolean includeSessions,
+                                      String passphrase) {
+        // PBKDF2 600k + baca cookie: thread latar, passphrase tidak
+        // disimpan ke field/log.
+        new Thread(() -> {
+            Backup.ExportResult result = null;
+            try {
+                result = EncryptedBackup.buildEncryptedExport(
+                        this, includeSessions, passphrase);
+            } catch (Exception ignored) {
+                result = null;
+            }
+            Backup.ExportResult done = result;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (done == null) {
+                    Toast.makeText(this, Strings.t(this,
+                            "backup_export_failed"),
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                pendingExportJson = done.json;
+                pendingExportFileName = "rustiverse-move.rvsx";
+                pendingExportMime = "application/octet-stream";
+                pendingExportDoneMessage = Strings.f(this,
+                        "backup_export_encrypted_done",
+                        done.profileCount, done.profilesWithSessions,
+                        done.profilesWithoutSessions);
+                confirmRedactedThenPick(done.proxyRedacted);
+            });
+        }, "rustiverse-encrypted-export").start();
+    }
+
+    private void confirmRedactedThenPick(int proxyRedacted) {
+        if (proxyRedacted > 0) {
+            theme.styleDialog(new AlertDialog.Builder(this)
+                    .setTitle(Strings.t(this,
+                            "backup_export_redacted_title"))
+                    .setMessage(Strings.f(this,
+                            "backup_export_redacted_message",
+                            proxyRedacted))
+                    .setPositiveButton(Strings.t(this,
+                            "backup_export_continue"),
+                            (d, w) -> launchExportPicker())
+                    .setNegativeButton(Strings.t(this, "cancel"),
+                            (d, w) -> {
+                                pendingExportJson = null;
+                                pendingExportDoneMessage = null;
+                            })
+                    .show(), this);
+            return;
+        }
+        launchExportPicker();
+    }
+
+    private void startPlainExport() {
         Backup.ExportResult result = Backup.buildExport(this);
         pendingExportJson = result.json;
+        pendingExportFileName = "rustiverse-backup.json";
+        pendingExportMime = "application/json";
+        pendingExportDoneMessage = null;
         if (result.proxyRedacted > 0) {
             theme.styleDialog(new AlertDialog.Builder(this)
                     .setTitle(Strings.t(this,
@@ -1407,8 +1723,8 @@ public class MainActivity extends Activity {
     private void launchExportPicker() {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/json");
-        intent.putExtra(Intent.EXTRA_TITLE, "rustiverse-backup.json");
+        intent.setType(pendingExportMime);
+        intent.putExtra(Intent.EXTRA_TITLE, pendingExportFileName);
         try {
             startActivityForResult(intent, REQUEST_EXPORT);
         } catch (Exception e) {
@@ -1443,6 +1759,8 @@ public class MainActivity extends Activity {
         if (requestCode == REQUEST_EXPORT) {
             String json = pendingExportJson;
             pendingExportJson = null;
+            String doneMessage = pendingExportDoneMessage;
+            pendingExportDoneMessage = null;
             if (resultCode != RESULT_OK || uri == null) return;
             if (json == null) {
                 Toast.makeText(this,
@@ -1450,14 +1768,15 @@ public class MainActivity extends Activity {
                         Toast.LENGTH_LONG).show();
                 return;
             }
-            writeExport(uri, json);
+            writeExport(uri, json, doneMessage);
         } else if (requestCode == REQUEST_IMPORT) {
             if (resultCode != RESULT_OK || uri == null) return;
             readImport(uri);
         }
     }
 
-    private void writeExport(Uri uri, String json) {
+    private void writeExport(Uri uri, String json,
+                             String doneMessage) {
         new Thread(() -> {
             boolean ok = false;
             try (OutputStream out =
@@ -1471,9 +1790,11 @@ public class MainActivity extends Activity {
             boolean success = ok;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(this, Strings.t(this, success
-                                ? "backup_export_done"
-                                : "backup_export_failed"),
+                Toast.makeText(this, success && doneMessage != null
+                                ? doneMessage
+                                : Strings.t(this, success
+                                        ? "backup_export_done"
+                                        : "backup_export_failed"),
                         Toast.LENGTH_LONG).show();
             });
         }, "rustiverse-export").start();
@@ -1499,11 +1820,24 @@ public class MainActivity extends Activity {
                     int read;
                     while ((read = in.read(chunk)) != -1) {
                         buffer.write(chunk, 0, read);
-                        if (buffer.size() > Backup.MAX_FILE_BYTES) {
+                        if (buffer.size() > 16 * 1024 * 1024) {
                             throw new IllegalArgumentException("too large");
                         }
                     }
                     json = buffer.toString(StandardCharsets.UTF_8.name());
+                }
+                if (EncryptedBackup.isEncryptedExport(json)) {
+                    String envelope = json;
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            showEncryptedImportDialog(envelope);
+                        }
+                    });
+                    return;
+                }
+                if (json.getBytes(StandardCharsets.UTF_8).length
+                        > Backup.MAX_FILE_BYTES) {
+                    throw new IllegalArgumentException("too large");
                 }
                 summary = Backup.applyImport(this, Backup.parseImport(json));
             } catch (Exception ignored) {
@@ -1522,6 +1856,128 @@ public class MainActivity extends Activity {
                 showImportSummary(result);
             });
         }, "rustiverse-import").start();
+    }
+
+    /**
+     * Impor .rvsx: passphrase -> dekripsi di thread latar -> preview
+     * nama/peran/pin/sesi -> konfirmasi -> applyImport (profil tetap
+     * masuk walau sesi gagal dipasang). Passphrase salah menampilkan
+     * pesan generik; plaintext hanya hidup selama dialog ini.
+     */
+    private void showEncryptedImportDialog(String envelope) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = Theme.dp(this, 20);
+        form.setPadding(pad, Theme.dp(this, 8), pad, Theme.dp(this, 8));
+        form.addView(text(Strings.t(this, "backup_passphrase_label"),
+                13, theme.muted, true));
+        EditText passphrase = new EditText(this);
+        passphrase.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passphrase.setTextColor(theme.text);
+        form.addView(passphrase, matchWrap());
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(Strings.t(this,
+                        "backup_import_encrypted_title"))
+                .setView(form)
+                .setPositiveButton(Strings.t(this,
+                        "backup_import_decrypt_button"), null)
+                .setNegativeButton(Strings.t(this, "cancel"), null)
+                .create();
+        dialog.setOnDismissListener(d -> passphrase.setText(""));
+        dialog.show();
+        theme.styleDialog(dialog, this);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String pass = passphrase.getText().toString();
+                    dialog.dismiss();
+                    decryptEncryptedImport(envelope, pass);
+                });
+    }
+
+    private void decryptEncryptedImport(String envelope, String pass) {
+        new Thread(() -> {
+            Backup.ParsedImport parsed = null;
+            String errorKey = "backup_encrypted_invalid";
+            try {
+                String plaintext = EncryptedBackup.decryptToPlaintext(
+                        envelope, pass);
+                parsed = Backup.parseImport(plaintext);
+            } catch (EncryptedBackupException e) {
+                if ("encrypted_export_auth_failed".equals(e.code)) {
+                    errorKey = "backup_encrypted_auth_failed";
+                } else if ("encrypted_export_unsupported".equals(e.code)) {
+                    errorKey = "backup_encrypted_unsupported";
+                } else if ("passphrase_too_short".equals(e.code)) {
+                    errorKey = "backup_passphrase_too_short";
+                }
+            } catch (Exception ignored) {
+                parsed = null;
+            }
+            Backup.ParsedImport done = parsed;
+            String key = errorKey;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (done == null) {
+                    Toast.makeText(this, Strings.t(this, key),
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showEncryptedImportPreview(done);
+            });
+        }, "rustiverse-encrypted-import").start();
+    }
+
+    private void showEncryptedImportPreview(Backup.ParsedImport parsed) {
+        StringBuilder body = new StringBuilder(Strings.f(this,
+                "backup_import_preview_title", parsed.entries.size()));
+        for (Backup.Entry entry : parsed.entries) {
+            body.append("\n\n\u2022 ").append(entry.name);
+            if (entry.pinned) body.append(" \uD83D\uDCCC");
+            if (entry.role != null && !entry.role.isEmpty()) {
+                body.append(" \u00B7 ").append(entry.role);
+            }
+            body.append(" \u00B7 ").append(Strings.t(this,
+                    entry.sessionCookies.isEmpty()
+                            ? "backup_import_preview_no_session"
+                            : "backup_import_preview_session"));
+        }
+        ScrollView scroll = new ScrollView(this);
+        TextView message = text(body.toString(), 14, theme.text, false);
+        int pad = Theme.dp(this, 20);
+        message.setPadding(pad, Theme.dp(this, 8), pad, Theme.dp(this, 8));
+        scroll.addView(message);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(Strings.t(this,
+                        "backup_import_encrypted_title"))
+                .setView(scroll)
+                .setPositiveButton(Strings.t(this,
+                        "backup_import_button"), (d, w) -> {
+                    new Thread(() -> {
+                        Backup.Summary summary = null;
+                        try {
+                            summary = Backup.applyImport(this, parsed);
+                        } catch (Exception ignored) {
+                            summary = null;
+                        }
+                        Backup.Summary result = summary;
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (result == null) {
+                                Toast.makeText(this, Strings.t(this,
+                                        "backup_import_failed"),
+                                        Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            refreshList();
+                            showImportSummary(result);
+                        });
+                    }, "rustiverse-encrypted-apply").start();
+                })
+                .setNegativeButton(Strings.t(this, "cancel"), null)
+                .create();
+        dialog.show();
+        theme.styleDialog(dialog, this);
     }
 
     private void showImportSummary(Backup.Summary summary) {
@@ -1551,6 +2007,11 @@ public class MainActivity extends Activity {
         if (summary.proxyDropped > 0) {
             lines.add(Strings.f(this, "backup_import_proxy_dropped",
                     summary.proxyDropped));
+        }
+        if (summary.sessionsRestored > 0 || summary.sessionsFailed > 0) {
+            lines.add(Strings.f(this,
+                    "backup_import_sessions_restored",
+                    summary.sessionsRestored, summary.sessionsFailed));
         }
         if (summary.settingsApplied) {
             lines.add(Strings.t(this, "backup_import_settings_applied"));

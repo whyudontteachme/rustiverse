@@ -452,6 +452,7 @@
       <button type="button" id="lang-en" aria-pressed="true">EN</button>
       <button type="button" id="lang-id" aria-pressed="false">ID</button>
     </div>
+    <a href="https://mail.rustiverse.my.id" data-i18n="mailNav">Mail</a>
     <a href="https://github.com/whyudontteachme/rustiverse/discussions" data-i18n="communityNav">Community</a>
     <a href="https://github.com/whyudontteachme/rustiverse">GitHub</a>
   </div>
@@ -707,6 +708,24 @@
     </div>
   </section>
 
+  <section id="mail">
+    <p class="mono" data-i18n="mailKicker">Rustiverse Mail · New</p>
+    <h2 data-i18n="mailTitle">Your own persistent mailbox @rustiverse.my.id</h2>
+    <div class="panel">
+      <p data-i18n-html="mailPromo">✉ <strong>Rustiverse Mail</strong> is a persistent mailbox you can sign back into anytime with the same address — in the browser at <a href="https://mail.rustiverse.my.id">mail.rustiverse.my.id</a>, or right inside Rustiverse from the <strong>Mail</strong> menu, in its own session that never touches your Muse profiles or their proxies.</p>
+      <p>
+        <span class="tag verified" data-i18n="mailChipFree">Free · 3 addresses</span>
+        <span class="tag" data-i18n="mailChipInvite">Invite via Telegram</span>
+        <span class="tag" data-i18n="mailChipPlus">Plus · no ads</span>
+      </p>
+      <p data-i18n-html="mailNote">Registration is <strong>invite-only</strong> for now: ask <a href="https://t.me/btwpay_id">@btwpay_id on Telegram</a> for an invite code. Free accounts get 3 addresses; Plus removes ads.</p>
+      <div class="buttons" style="margin:1rem 0 0">
+        <a class="btn primary" href="https://mail.rustiverse.my.id" data-i18n="mailOpen">Open Mail →</a>
+        <a class="btn" href="https://t.me/btwpay_id" data-i18n="mailInvite">Ask for an invite via Telegram</a>
+      </div>
+    </div>
+  </section>
+
   <section id="supporter">
     <p class="mono" data-i18n="supKicker">Supporter codes and donations</p>
     <h2 data-i18n="supTitle">Free up to 3 accounts, supporter codes beyond that</h2>
@@ -931,6 +950,18 @@
       allCategories: { en: "All categories", id: "Semua kategori" },
       skillLoading: { en: "Loading catalog…", id: "Memuat katalog…" },
       showMore: { en: "Show more", id: "Tampilkan lagi" },
+      mailNav: { en: "Mail", id: "Mail" },
+      mailKicker: { en: "Rustiverse Mail · New", id: "Rustiverse Mail · Baru" },
+      mailTitle: { en: "Your own persistent mailbox @rustiverse.my.id", id: "Mailbox persisten @rustiverse.my.id milikmu sendiri" },
+      mailPromo: { en: `✉ <strong>Rustiverse Mail</strong> is a persistent mailbox you can sign back into anytime with the same address — in the browser at <a href="https://mail.rustiverse.my.id">mail.rustiverse.my.id</a>, or right inside Rustiverse from the <strong>Mail</strong> menu, in its own session that never touches your Muse profiles or their proxies.`,
+        id: `✉ <strong>Rustiverse Mail</strong> adalah mailbox persisten yang bisa kamu masuki lagi kapan pun dengan alamat yang sama — di browser lewat <a href="https://mail.rustiverse.my.id">mail.rustiverse.my.id</a>, atau langsung di dalam Rustiverse dari menu <strong>Mail</strong>, dengan sesi sendiri yang tidak pernah menyentuh profil Muse atau proxy-nya.` },
+      mailChipFree: { en: "Free · 3 addresses", id: "Gratis · 3 alamat" },
+      mailChipInvite: { en: "Invite via Telegram", id: "Undangan via Telegram" },
+      mailChipPlus: { en: "Plus · no ads", id: "Plus · tanpa iklan" },
+      mailNote: { en: `Registration is <strong>invite-only</strong> for now: ask <a href="https://t.me/btwpay_id">@btwpay_id on Telegram</a> for an invite code. Free accounts get 3 addresses; Plus removes ads.`,
+        id: `Pendaftaran sementara <strong>hanya lewat undangan</strong>: minta kode undangan ke <a href="https://t.me/btwpay_id">@btwpay_id di Telegram</a>. Akun gratis dapat 3 alamat; Plus menghilangkan iklan.` },
+      mailOpen: { en: "Open Mail →", id: "Buka Mail →" },
+      mailInvite: { en: "Ask for an invite via Telegram", id: "Minta undangan via Telegram" },
       supKicker: { en: "Supporter codes and donations", id: "Kode supporter dan donasi" },
       supTitle: { en: "Free up to 3 accounts, supporter codes beyond that", id: "Gratis sampai 3 akun, selebihnya pakai kode supporter" },
       supIntro: { en: `Stated plainly: Rustiverse is <strong>free for up to 3 accounts</strong>. A supporter code raises the limit, and every other feature — themes, per-profile proxy, the skill catalog, downloads — stays open to everyone. Only the account count is limited. The source is open source (MIT).`,

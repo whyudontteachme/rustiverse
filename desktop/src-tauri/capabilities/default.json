@@ -23,12 +23,16 @@
     "allow-close-tab",
     "allow-set-skill-mode",
     "allow-set-overlay-mode",
+    "allow-set-mail-mode",
     "allow-open-external-url",
     "allow-set-language",
     "allow-export-profiles",
     "allow-set-profile-zoom",
     "allow-get-memory-settings",
-    "allow-set-memory-settings"
+    "allow-set-memory-settings",
+    "allow-export-profiles-encrypted",
+    "allow-decrypt-import-preview",
+    "allow-apply-encrypted-import"
   ],
   "webviews": [
     "main"

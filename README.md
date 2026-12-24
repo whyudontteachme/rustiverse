@@ -226,6 +226,29 @@ separate profiles for you to sign in to.
   Telegram @btwpay_id) raises the limit to 8; an unlimited code removes
   it. Every other feature is open to everyone. See
   [Supporter codes and donations](#supporter-codes-and-donations).
+- **Rustiverse Mail (new).** A persistent mailbox
+  **@rustiverse.my.id** you can sign back into anytime with the same
+  address, from the **Mail** menu inside the app or at
+  [mail.rustiverse.my.id](https://mail.rustiverse.my.id). See
+  [Rustiverse Mail](#rustiverse-mail).
+
+## Rustiverse Mail
+
+✉ **Rustiverse Mail** is a separate persistent mailbox service:
+your own **@rustiverse.my.id** address that you sign back into
+anytime with the same email and password — it does not disappear
+when you close the tab. Open it from the **Mail** menu in the
+desktop sidebar or on the Android main screen, or in any browser
+at [mail.rustiverse.my.id](https://mail.rustiverse.my.id).
+
+- **Free · 3 addresses** per account.
+- **Invite via Telegram** — registration is invite-only for now;
+  ask [@btwpay_id](https://t.me/btwpay_id) for an invite code.
+- **Plus · no ads** — paid plans remove the ads free accounts see.
+- **Isolated session, direct connection.** Inside Rustiverse, Mail
+  runs in its own WebView session and never uses a Muse profile's
+  login or per-profile proxy, so mail and Muse accounts stay
+  completely separate.
 
 ## Architecture (honestly)
 
@@ -569,6 +592,15 @@ kode diverifikasi lokal di perangkatmu. Donasi mendukung pengembangan,
 bukan jaminan update selamanya; sebagai gantinya versi yang kamu punya
 tidak akan dimatikan dari jauh. Source code-nya berlisensi **MIT**
 (lihat [LICENSE](LICENSE)).
+
+Baru: **Rustiverse Mail** — mailbox persisten **@rustiverse.my.id**
+yang bisa dimasuki lagi kapan pun dengan alamat yang sama, dari menu
+**Mail** di aplikasi atau di
+[mail.rustiverse.my.id](https://mail.rustiverse.my.id). Gratis 3
+alamat, pendaftaran sementara hanya lewat undangan Telegram
+[@btwpay_id](https://t.me/btwpay_id), Plus tanpa iklan. Di dalam
+aplikasi sesi mail terisolasi sendiri dan koneksinya langsung, tidak
+pernah memakai login atau proxy profil Muse.
 
 Fitur v1.0: **tab Komunitas** dari GitHub Discussions di desktop dan
 Android, **switcher akun di dalam chat** plus **pool WebView adaptif**

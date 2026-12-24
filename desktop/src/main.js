@@ -616,6 +616,20 @@ custom skill with license and source attribution.`,
     communityUpdated: "updated {date}",
     communityBy: "by @{author}",
     communityCount: "{count} threads · updated every few hours from GitHub Discussions",
+    mailMenu: "Mail",
+    mailNewBadge: "NEW",
+    mailKicker: "Rustiverse Mail",
+    mailTitle: "Your mailbox, inside Rustiverse",
+    mailLede: "A separate mail session that never touches your Muse profiles — open it here, sign in with your Rustiverse Mail address, and jump back to any account without logging out of either.",
+    mailPromoTitle: "Rustiverse Mail",
+    mailPromoTextHtml: "Your own <strong>persistent mailbox @rustiverse.my.id</strong> — sign back in anytime with the same address, right inside Rustiverse.",
+    mailChipFree: "Free · 3 addresses",
+    mailChipInvite: "Invite via Telegram",
+    mailChipPlus: "Plus · no ads",
+    mailOpen: "Open Mail →",
+    mailOpenPage: "Open Mail →",
+    mailSessionNote: "Mail runs in its own isolated session with a direct connection — it never uses a Muse profile's login or proxy. Registration is invite-only via Telegram @btwpay_id.",
+    mailOpenFailed: "Mail could not be opened ({detail}). Your Muse profiles are untouched — try again, or open mail.rustiverse.my.id in your browser.",
     quickOpen: "Switch account · Ctrl+K",
     quickOpenTitle: "Switch account (Ctrl+K)",
     quickKicker: "Switch account",
@@ -738,6 +752,49 @@ custom skill with license and source attribution.`,
     importRenamedList: "Renamed: {list}.",
     importRedacted: "Proxy credentials found in the file were removed from {count} profile(s) — re-enter them in Route & proxy.",
     importSettingsApplied: "Theme, language, and profile sort from the file were applied.",
+    exportKicker: "Profiles backup",
+    exportDialogTitle: "Export profiles",
+    exportDialogSub: "Choose what leaves this device. Nothing is uploaded — the file stays yours.",
+    exportPlainTitle: "Profiles only",
+    exportRecommended: "Recommended",
+    exportPlainBody: "Names, roles, task notes, order & pins. No login sessions — you sign in again on the other device.",
+    exportMoveTitle: "Move to another device",
+    exportEncryptedBadge: "Encrypted",
+    exportMoveBody: "Everything above, sealed with your passphrase. Works PC to Android, Android to PC, and across Windows / Linux / macOS.",
+    exportIncludeSessions: "Include login sessions",
+    exportIncludeSessionsHint: "Off by default — only tick this when moving to your own device. Sessions are best-effort: the server may still ask you to sign in again.",
+    passphraseLabel: "Passphrase (min. 12 characters)",
+    passphraseConfirmLabel: "Confirm passphrase",
+    showPassphrase: "Show",
+    hidePassphrase: "Hide",
+    passphraseTooShort: "Passphrase must be at least 12 characters.",
+    passphraseMismatch: "Passphrases do not match.",
+    passphraseWeak: "Weak — use a longer passphrase you can remember. There is no recovery if you forget it.",
+    passphraseOk: "Long enough. There is no recovery if you forget it — keep it somewhere safe, separate from the file.",
+    exportDanger: "This file is equal to the password of every account inside it. Anyone who gets the file and the passphrase can sign in as you — no email code needed. Never send it through chat or email, delete it after importing, and remember: there is no recovery if you forget the passphrase.",
+    exportNeverIncluded: "Never included: passwords, proxy credentials, supporter code, cookies from any site other than muse.ai & auth.meta.com.",
+    exportConfirmPlain: "Export profiles",
+    exportConfirmEncrypted: "Export encrypted file",
+    exportEncryptedDone: "Encrypted export written to Downloads/{file} ({count} profile(s)). Sessions included for {withSessions} profile(s), not included for {withoutSessions}. Delete the file after importing it on your other device.",
+    exportEncryptedNoSessions: "Encrypted export written to Downloads/{file} ({count} profile(s), no login sessions). You will sign in again on the other device.",
+    importEncryptedTitle: "Import encrypted file",
+    importDecrypt: "Unlock preview",
+    importApply: "Import profiles",
+    importPreviewTitle: "Preview — {count} profile(s)",
+    importPreviewNote: "Order & pins are kept. Sessions are restored on a best-effort basis — if the server rejects a moved session, that profile still imports and simply asks you to sign in again.",
+    importPreviewSession: "session included",
+    importPreviewNoSession: "no session",
+    importEncryptedSummary: "Import done: {added} profile(s) added, {renamed} renamed, {skippedLimit} skipped at your plan's account limit, {failed} failed. Sessions restored for {sessionsRestored} profile(s), not restored for {sessionsFailed} (sign in again there).",
+    errPassphraseTooShort: "passphrase must be at least 12 characters",
+    errEncryptedInvalid: "that encrypted file is not valid",
+    errEncryptedUnsupported: "that encrypted file uses a newer format this version cannot open",
+    errEncryptedAuth: "wrong passphrase, or the file was changed — nothing was imported",
+    errEncryptedTooLarge: "that encrypted file is too large",
+    errEncryptedRandom: "could not get secure random bytes on this device",
+    errImportInvalid: "the decrypted file is not a valid profile export",
+    errImportUnsupportedSchema: "the decrypted file uses a newer export schema",
+    errImportTokenInvalid: "this import preview expired — choose the file again",
+    errImportTokenExpired: "this import preview expired — choose the file again",
     errExportInvalid: "export request was not valid",
     errExportWrite: "failed to write the export file ({detail})",
     errSaveMemorySettings: "failed to save memory saver settings ({detail})",
@@ -983,6 +1040,20 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     communityUpdated: "diperbarui {date}",
     communityBy: "oleh @{author}",
     communityCount: "{count} thread · diperbarui tiap beberapa jam dari GitHub Discussions",
+    mailMenu: "Mail",
+    mailNewBadge: "BARU",
+    mailKicker: "Rustiverse Mail",
+    mailTitle: "Mailbox kamu, di dalam Rustiverse",
+    mailLede: "Sesi mail terpisah yang tidak pernah menyentuh profil Muse kamu — buka di sini, masuk dengan alamat Rustiverse Mail kamu, lalu lompat balik ke akun mana pun tanpa logout dari keduanya.",
+    mailPromoTitle: "Rustiverse Mail",
+    mailPromoTextHtml: "<strong>Mailbox persisten @rustiverse.my.id</strong> milikmu sendiri — masuk lagi kapan pun dengan alamat yang sama, langsung di dalam Rustiverse.",
+    mailChipFree: "Gratis · 3 alamat",
+    mailChipInvite: "Undangan via Telegram",
+    mailChipPlus: "Plus · tanpa iklan",
+    mailOpen: "Buka Mail →",
+    mailOpenPage: "Buka Mail →",
+    mailSessionNote: "Mail berjalan di sesi terisolasi sendiri dengan koneksi langsung — tidak pernah memakai login atau proxy profil Muse. Pendaftaran hanya lewat undangan via Telegram @btwpay_id.",
+    mailOpenFailed: "Mail gagal dibuka ({detail}). Profil Muse kamu tidak tersentuh — coba lagi, atau buka mail.rustiverse.my.id di browser.",
     quickOpen: "Ganti akun · Ctrl+K",
     quickOpenTitle: "Ganti akun (Ctrl+K)",
     quickKicker: "Ganti akun",
@@ -1105,6 +1176,49 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     importRenamedList: "Diganti nama: {list}.",
     importRedacted: "Kredensial proxy yang ada di file dibuang dari {count} profil — masukkan lagi di Rute & proxy.",
     importSettingsApplied: "Tema, bahasa, dan urutan profil dari file diterapkan.",
+    exportKicker: "Cadangan profil",
+    exportDialogTitle: "Ekspor profil",
+    exportDialogSub: "Pilih apa yang keluar dari perangkat ini. Tidak ada yang diunggah — file-nya tetap milikmu.",
+    exportPlainTitle: "Profil saja",
+    exportRecommended: "Disarankan",
+    exportPlainBody: "Nama, peran, catatan tugas, urutan & pin. Tanpa sesi login — kamu login lagi di perangkat lain.",
+    exportMoveTitle: "Pindah ke perangkat lain",
+    exportEncryptedBadge: "Terenkripsi",
+    exportMoveBody: "Semua di atas, disegel passphrase-mu. Bisa PC ke Android, Android ke PC, dan antar Windows / Linux / macOS.",
+    exportIncludeSessions: "Sertakan sesi login",
+    exportIncludeSessionsHint: "Mati secara default — centang hanya saat pindah ke perangkatmu sendiri. Sesi bersifat best-effort: server bisa tetap meminta login lagi.",
+    passphraseLabel: "Passphrase (min. 12 karakter)",
+    passphraseConfirmLabel: "Ulangi passphrase",
+    showPassphrase: "Lihat",
+    hidePassphrase: "Sembunyi",
+    passphraseTooShort: "Passphrase minimal 12 karakter.",
+    passphraseMismatch: "Passphrase tidak sama.",
+    passphraseWeak: "Lemah — pakai passphrase lebih panjang yang kamu ingat. Tidak ada pemulihan kalau lupa.",
+    passphraseOk: "Cukup panjang. Tidak ada pemulihan kalau lupa — simpan di tempat aman, terpisah dari file-nya.",
+    exportDanger: "File ini setara password semua akun di dalamnya. Siapa pun yang dapat file dan passphrase-nya bisa login sebagai kamu — tanpa kode email. Jangan pernah kirim lewat chat atau email, hapus setelah impor, dan ingat: tidak ada pemulihan kalau passphrase lupa.",
+    exportNeverIncluded: "Tidak pernah ikut: password, kredensial proxy, kode supporter, cookie situs selain muse.ai & auth.meta.com.",
+    exportConfirmPlain: "Ekspor profil",
+    exportConfirmEncrypted: "Ekspor file terenkripsi",
+    exportEncryptedDone: "Ekspor terenkripsi ditulis ke Downloads/{file} ({count} profil). Sesi ikut untuk {withSessions} profil, tidak ikut untuk {withoutSessions}. Hapus file-nya setelah diimpor di perangkat lain.",
+    exportEncryptedNoSessions: "Ekspor terenkripsi ditulis ke Downloads/{file} ({count} profil, tanpa sesi login). Kamu akan login lagi di perangkat lain.",
+    importEncryptedTitle: "Impor file terenkripsi",
+    importDecrypt: "Buka pratinjau",
+    importApply: "Impor profil",
+    importPreviewTitle: "Pratinjau — {count} profil",
+    importPreviewNote: "Urutan & pin dipertahankan. Sesi dipulihkan best-effort — kalau server menolak sesi pindahan, profil itu tetap terimpor dan tinggal login lagi.",
+    importPreviewSession: "sesi ikut",
+    importPreviewNoSession: "tanpa sesi",
+    importEncryptedSummary: "Impor selesai: {added} profil ditambahkan, {renamed} diganti nama, {skippedLimit} dilewati karena batas akun paketmu, {failed} gagal. Sesi pulih untuk {sessionsRestored} profil, tidak pulih untuk {sessionsFailed} (login lagi di sana).",
+    errPassphraseTooShort: "passphrase minimal 12 karakter",
+    errEncryptedInvalid: "file terenkripsi itu tidak valid",
+    errEncryptedUnsupported: "file terenkripsi itu memakai format lebih baru yang belum bisa dibuka versi ini",
+    errEncryptedAuth: "passphrase salah, atau file-nya diubah — tidak ada yang diimpor",
+    errEncryptedTooLarge: "file terenkripsi itu terlalu besar",
+    errEncryptedRandom: "gagal mendapat byte acak aman di perangkat ini",
+    errImportInvalid: "file hasil dekripsi bukan ekspor profil yang valid",
+    errImportUnsupportedSchema: "file hasil dekripsi memakai skema ekspor lebih baru",
+    errImportTokenInvalid: "pratinjau impor ini kedaluwarsa — pilih file-nya lagi",
+    errImportTokenExpired: "pratinjau impor ini kedaluwarsa — pilih file-nya lagi",
     errExportInvalid: "permintaan ekspor tidak valid",
     errExportWrite: "gagal menulis file ekspor ({detail})",
     errSaveMemorySettings: "gagal menyimpan pengaturan hemat RAM ({detail})",
@@ -1164,7 +1278,18 @@ const BACKEND_ERROR_KEYS = {
   save_supporter: "errSaveSupporter",
   export_invalid: "errExportInvalid",
   export_write: "errExportWrite",
+  passphrase_too_short: "errPassphraseTooShort",
+  encrypted_export_invalid: "errEncryptedInvalid",
+  encrypted_export_unsupported: "errEncryptedUnsupported",
+  encrypted_export_auth_failed: "errEncryptedAuth",
+  encrypted_export_too_large: "errEncryptedTooLarge",
+  encrypted_export_random: "errEncryptedRandom",
+  import_invalid: "errImportInvalid",
+  import_unsupported_schema: "errImportUnsupportedSchema",
+  import_token_invalid: "errImportTokenInvalid",
+  import_token_expired: "errImportTokenExpired",
   save_memory_settings: "errSaveMemorySettings",
+  mail_open_failed: "mailOpenFailed",
 };
 
 function backendErrorText(error) {
@@ -1193,6 +1318,10 @@ const activeNameEl = document.getElementById("active-name");
 const menuSkillEl = document.getElementById("menu-skill");
 const menuCommunityEl = document.getElementById("menu-community");
 const menuTeamEl = document.getElementById("menu-team");
+const menuMailEl = document.getElementById("menu-mail");
+const mailPageEl = document.getElementById("mail-page");
+const mailOpenEl = document.getElementById("mail-open");
+const mailErrorEl = document.getElementById("mail-error");
 const teamPageEl = document.getElementById("team-page");
 const teamGridEl = document.getElementById("team-grid");
 const teamSummaryEl = document.getElementById("team-summary");
@@ -1251,7 +1380,8 @@ const settingsCloseEl = document.getElementById("settings-close");
 let profiles = [];
 let tabState = null; // { profile_id, active_tab_id, tabs[] } profil aktif dari Rust
 let skillMode = false; // halaman lokal tampil (Rust menyembunyikan webview)
-let localPage = null; // "skill" | "community" | "team" | null
+let localPage = null; // "skill" | "community" | "team" | "mail" | null
+let mailOpen = false; // webview mail tampil di area konten (localPage "mail")
 let discussions = null; // { categories, discussions, fetchedAt, fromCache }
 let discussionsLoading = false;
 let communityCategory = ""; // slug terpilih, "" = semua
@@ -2940,26 +3070,143 @@ function showBackupNotice(render, kind = "success") {
   showToast(kind, render);
 }
 
+// Dialog ekspor: default "Profiles only" (JSON polos tanpa sesi,
+// perilaku lama). Mode "Move to another device" menulis .rvsx
+// terenkripsi (PBKDF2 + AES-GCM di Rust); checkbox sesi default OFF
+// dan passphrase tidak pernah disimpan/dilog di frontend.
+const exportDialog = document.getElementById("export-dialog");
+const exportMoveFieldsEl = document.getElementById("export-move-fields");
+const exportIncludeSessionsEl = document.getElementById("export-include-sessions");
+const exportPassphraseEl = document.getElementById("export-passphrase");
+const exportPassphraseConfirmEl = document.getElementById("export-passphrase-confirm");
+const exportErrorEl = document.getElementById("export-error");
+const exportConfirmEl = document.getElementById("export-confirm");
+
+function exportMode() {
+  const checked = exportDialog.querySelector('input[name="export-mode"]:checked');
+  return checked ? checked.value : "plain";
+}
+function renderExportDialog() {
+  const move = exportMode() === "move";
+  exportMoveFieldsEl.hidden = !move;
+  exportConfirmEl.textContent = t(move ? "exportConfirmEncrypted" : "exportConfirmPlain");
+  const pass = exportPassphraseEl.value;
+  const bar = document.getElementById("export-strength-bar");
+  const text = document.getElementById("export-strength-text");
+  const points = Math.min(4,
+    (pass.length >= 12 ? 1 : 0) + (pass.length >= 16 ? 1 : 0)
+    + (/[a-z]/.test(pass) && /[A-Z]/.test(pass) ? 1 : 0)
+    + (/[0-9]/.test(pass) || /[^A-Za-z0-9]/.test(pass) ? 1 : 0));
+  bar.style.width = `${points * 25}%`;
+  bar.classList.toggle("ok", pass.length >= 12);
+  text.textContent = !pass ? "" : t(pass.length >= 12 ? "passphraseOk" : "passphraseWeak");
+}
+for (const radio of exportDialog.querySelectorAll('input[name="export-mode"]')) {
+  radio.addEventListener("change", renderExportDialog);
+}
+exportPassphraseEl.addEventListener("input", renderExportDialog);
+function togglePassphrase(input, button) {
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  button.textContent = t(show ? "hidePassphrase" : "showPassphrase");
+}
+document.getElementById("export-passphrase-show").addEventListener("click", (e) =>
+  togglePassphrase(exportPassphraseEl, e.currentTarget));
+document.getElementById("import-passphrase-show").addEventListener("click", (e) =>
+  togglePassphrase(document.getElementById("import-passphrase"), e.currentTarget));
+
+async function closeExportDialog() {
+  // Passphrase dibersihkan dari DOM begitu dialog tutup.
+  exportPassphraseEl.value = "";
+  exportPassphraseConfirmEl.value = "";
+  exportIncludeSessionsEl.checked = false;
+  if (exportDialog.open) exportDialog.close();
+  if (!settingsOpen) await setOverlay(false);
+}
+document.getElementById("export-cancel").addEventListener("click", closeExportDialog);
+exportDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeExportDialog();
+});
+
 document.getElementById("export-profiles").addEventListener("click", async () => {
+  exportDialog.querySelector('input[name="export-mode"][value="plain"]').checked = true;
+  exportIncludeSessionsEl.checked = false;
+  exportPassphraseEl.value = "";
+  exportPassphraseConfirmEl.value = "";
+  exportErrorEl.hidden = true;
+  renderExportDialog();
+  await setOverlay(true);
+  exportDialog.showModal();
+});
+
+exportConfirmEl.addEventListener("click", async () => {
+  exportErrorEl.hidden = true;
   try {
-    const result = await invoke("export_profiles", {
+    if (exportMode() === "plain") {
+      const result = await invoke("export_profiles", {
+        theme,
+        language: lang,
+        sortMode: profileSortMode,
+        exportedAt: new Date().toISOString(),
+      });
+      await closeExportDialog();
+      showBackupNotice(() => {
+        let text = t("exportDone", {
+          count: result.profile_count,
+          file: result.file_name,
+        });
+        if (result.redacted_count > 0) {
+          text += " " + t("exportRedacted", { count: result.redacted_count });
+        }
+        return text;
+      });
+      return;
+    }
+    const passphrase = exportPassphraseEl.value;
+    if ([...passphrase].length < 12) {
+      exportErrorEl.textContent = t("passphraseTooShort");
+      exportErrorEl.hidden = false;
+      return;
+    }
+    if (passphrase !== exportPassphraseConfirmEl.value) {
+      exportErrorEl.textContent = t("passphraseMismatch");
+      exportErrorEl.hidden = false;
+      return;
+    }
+    exportConfirmEl.disabled = true;
+    const includeSessions = exportIncludeSessionsEl.checked;
+    const result = await invoke("export_profiles_encrypted", {
       theme,
       language: lang,
       sortMode: profileSortMode,
       exportedAt: new Date().toISOString(),
+      includeSessions,
+      passphrase,
     });
+    await closeExportDialog();
     showBackupNotice(() => {
-      let text = t("exportDone", {
-        count: result.profile_count,
-        file: result.file_name,
-      });
+      let text = includeSessions
+        ? t("exportEncryptedDone", {
+            count: result.profile_count,
+            file: result.file_name,
+            withSessions: result.profiles_with_sessions,
+            withoutSessions: result.profiles_without_sessions,
+          })
+        : t("exportEncryptedNoSessions", {
+            count: result.profile_count,
+            file: result.file_name,
+          });
       if (result.redacted_count > 0) {
         text += " " + t("exportRedacted", { count: result.redacted_count });
       }
       return text;
     });
   } catch (e) {
-    showBackupNotice(() => t("exportFailed", { detail: backendErrorText(e) }), "error");
+    exportErrorEl.textContent = t("exportFailed", { detail: backendErrorText(e) });
+    exportErrorEl.hidden = false;
+  } finally {
+    exportConfirmEl.disabled = false;
   }
 });
 
@@ -2968,18 +3215,152 @@ document.getElementById("import-profiles").addEventListener("click", () => {
   importFileEl.value = "";
   importFileEl.click();
 });
+// Impor terenkripsi (.rvsx): passphrase -> preview dari Rust
+// (plaintext + cookie tidak pernah masuk frontend) -> apply token
+// sekali pakai. File JSON polos lama tetap jalur validateImportData.
+const importEncryptedDialog = document.getElementById("import-encrypted-dialog");
+const importPassphraseEl = document.getElementById("import-passphrase");
+const importPreviewEl = document.getElementById("import-preview");
+const importEncryptedErrorEl = document.getElementById("import-encrypted-error");
+const importDecryptEl = document.getElementById("import-decrypt");
+const importApplyEl = document.getElementById("import-apply");
+let pendingEncryptedImport = null; // { fileText, token, preview }
+
+async function closeImportEncryptedDialog() {
+  importPassphraseEl.value = "";
+  pendingEncryptedImport = null;
+  if (importEncryptedDialog.open) importEncryptedDialog.close();
+  if (!settingsOpen) await setOverlay(false);
+}
+document.getElementById("import-encrypted-cancel")
+  .addEventListener("click", closeImportEncryptedDialog);
+importEncryptedDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeImportEncryptedDialog();
+});
+
+importDecryptEl.addEventListener("click", async () => {
+  if (!pendingEncryptedImport) return;
+  importEncryptedErrorEl.hidden = true;
+  importDecryptEl.disabled = true;
+  try {
+    const preview = await invoke("decrypt_import_preview", {
+      fileText: pendingEncryptedImport.fileText,
+      passphrase: importPassphraseEl.value,
+    });
+    importPassphraseEl.value = "";
+    pendingEncryptedImport.token = preview.token;
+    pendingEncryptedImport.preview = preview;
+    document.getElementById("import-preview-title").textContent =
+      t("importPreviewTitle", { count: preview.profiles.length });
+    const list = document.getElementById("import-preview-list");
+    list.replaceChildren(...preview.profiles.map((entry) => {
+      const li = document.createElement("li");
+      const bits = [entry.name];
+      if (entry.pinned) bits.push("\u{1F4CC}");
+      if (entry.role) bits.push(entry.role);
+      bits.push(t(entry.has_session ? "importPreviewSession" : "importPreviewNoSession"));
+      li.textContent = bits.join(" · ");
+      return li;
+    }));
+    importPreviewEl.hidden = false;
+    importDecryptEl.hidden = true;
+    importApplyEl.hidden = false;
+  } catch (e) {
+    // Passphrase salah / file diubah: pesan generik, isi tidak bocor.
+    importEncryptedErrorEl.textContent = backendErrorText(e);
+    importEncryptedErrorEl.hidden = false;
+  } finally {
+    importDecryptEl.disabled = false;
+  }
+});
+
+importApplyEl.addEventListener("click", async () => {
+  if (!pendingEncryptedImport || !pendingEncryptedImport.token) return;
+  importEncryptedErrorEl.hidden = true;
+  importApplyEl.disabled = true;
+  try {
+    const result = await invoke("apply_encrypted_import", {
+      token: pendingEncryptedImport.token,
+    });
+    const settings = result.settings || {};
+    await closeImportEncryptedDialog();
+    let settingsApplied = false;
+    if (settings.theme && settings.theme !== theme) {
+      theme = settings.theme;
+      try { localStorage.setItem(THEME_KEY, theme); } catch { /* sesi ini saja */ }
+      applyTheme();
+      settingsApplied = true;
+    }
+    if (settings.language && settings.language !== lang) {
+      setLanguage(settings.language);
+      settingsApplied = true;
+    }
+    if (settings.sort_mode && settings.sort_mode !== profileSortMode) {
+      profileSortMode = settings.sort_mode;
+      try { localStorage.setItem(PROFILE_SORT_KEY, profileSortMode); } catch { /* sesi ini saja */ }
+      settingsApplied = true;
+    }
+    showBackupNotice(() => {
+      let text = t("importEncryptedSummary", {
+        added: result.added,
+        renamed: result.renamed,
+        skippedLimit: result.skipped_limit,
+        failed: result.failed,
+        sessionsRestored: result.sessions_restored,
+        sessionsFailed: result.sessions_failed,
+      });
+      if (result.renamed_names && result.renamed_names.length) {
+        text += " " + t("importRenamedList", { list: result.renamed_names.join(", ") });
+      }
+      if (result.proxy_redacted > 0) {
+        text += " " + t("importRedacted", { count: result.proxy_redacted });
+      }
+      if (settingsApplied) text += " " + t("importSettingsApplied");
+      return text;
+    });
+    refresh();
+  } catch (e) {
+    importEncryptedErrorEl.textContent = backendErrorText(e);
+    importEncryptedErrorEl.hidden = false;
+  } finally {
+    importApplyEl.disabled = false;
+  }
+});
+
 importFileEl.addEventListener("change", async () => {
   const file = importFileEl.files && importFileEl.files[0];
   if (!file) return;
-  if (file.size > 1024 * 1024) {
+  // Envelope terenkripsi diterima Rust sampai 16 MiB; JSON polos
+  // tetap dibatasi 1 MiB seperti sebelumnya.
+  if (file.size > 16 * 1024 * 1024) {
     showBackupNotice(() => t("importTooLarge"), "error");
     return;
   }
+  const fileText = await file.text();
   let data;
   try {
-    data = JSON.parse(await file.text());
+    data = JSON.parse(fileText);
   } catch {
     showBackupNotice(() => t("importInvalid", { reason: "json" }), "error");
+    return;
+  }
+  if (data && data.app === "rustiverse"
+      && data.format === "rustiverse-encrypted-export") {
+    pendingEncryptedImport = { fileText, token: null, preview: null };
+    document.getElementById("import-encrypted-file").textContent = file.name;
+    importPassphraseEl.value = "";
+    importPreviewEl.hidden = true;
+    importEncryptedErrorEl.hidden = true;
+    importDecryptEl.hidden = false;
+    importApplyEl.hidden = true;
+    await setOverlay(true);
+    importEncryptedDialog.showModal();
+    importPassphraseEl.focus();
+    return;
+  }
+  if (file.size > 1024 * 1024) {
+    showBackupNotice(() => t("importTooLarge"), "error");
     return;
   }
   const validated = validateImportData(data);
@@ -3179,6 +3560,9 @@ function applyModeUi() {
   skillPageEl.hidden = localPage !== "skill";
   communityPageEl.hidden = localPage !== "community";
   teamPageEl.hidden = localPage !== "team";
+  // Halaman promo Mail hanya tampil sebelum webview mail dibuka;
+  // sesudahnya webview anak mail menempati area konten yang sama.
+  mailPageEl.hidden = localPage !== "mail" || mailOpen;
   if (localPage === "team") renderTeam();
   emptyEl.hidden = skillMode || Boolean(active);
   menuSkillEl.classList.toggle("active", localPage === "skill");
@@ -3187,37 +3571,118 @@ function applyModeUi() {
   menuCommunityEl.setAttribute("aria-current", localPage === "community" ? "page" : "false");
   menuTeamEl.classList.toggle("active", localPage === "team");
   menuTeamEl.setAttribute("aria-current", localPage === "team" ? "page" : "false");
+  menuMailEl.classList.toggle("active", localPage === "mail");
+  menuMailEl.setAttribute("aria-current", localPage === "mail" ? "page" : "false");
   skillBackEl.hidden = !skillMode;
-  for (const id of ["nav-back", "nav-forward", "nav-reload", "nav-home"]) {
-    document.getElementById(id).hidden = skillMode;
+  // Saat webview mail tampil, back/forward/reload toolbar menggerakkan
+  // mail (webview_nav di Rust); tombol muse.ai tetap sembunyi.
+  for (const id of ["nav-back", "nav-forward", "nav-reload"]) {
+    document.getElementById(id).hidden = skillMode && !mailOpen;
   }
+  document.getElementById("nav-home").hidden = skillMode;
   activeNameEl.textContent = localPage === "skill"
     ? t("skillCatalog")
     : localPage === "community"
       ? t("communityMenu")
       : localPage === "team"
         ? t("teamKicker")
-        : active
-          ? `${active.name} · ${routeLabel(active)}`
-          : "";
+        : localPage === "mail"
+          ? t("mailPromoTitle")
+          : active
+            ? `${active.name} · ${routeLabel(active)}`
+            : "";
   renderZoom();
   renderTabs();
 }
 
 async function setSkillMode(visible, page = "skill") {
   showError(null);
+  const targetPage = visible ? page : null;
   try {
+    // Pindah dari webview mail ke halaman lokal lain / profil:
+    // sembunyikan webview mail dulu (tetap hidup, sesi utuh).
+    // localPage ditetapkan sebelum invoke supaya event
+    // mail-mode-changed tidak mengembalikan UI ke promo mail.
+    if (mailOpen && targetPage !== "mail") {
+      localPage = targetPage;
+      mailOpen = false;
+      await invoke("set_mail_mode", { visible: false });
+    }
     await invoke("set_skill_mode", { visible });
     // Event skill-mode-changed dari Rust menyinkronkan skillMode + UI;
     // tetapkan juga di sini supaya UI tidak menunggu event.
     skillMode = visible;
-    localPage = visible ? page : null;
+    localPage = targetPage;
     applyModeUi();
     refresh();
   } catch (e) {
     showError(() => backendErrorText(e));
   }
 }
+
+// ---------- Rustiverse Mail ----------
+// Halaman promo lokal dulu (menu Mail / kartu di Community); tombol
+// Open Mail menampilkan webview anak mail.rustiverse.my.id dengan
+// sesi sendiri di Rust (set_mail_mode). Webview profil tetap
+// diparkir selama mode mail; Back to profile / klik profil / menu
+// lain menyembunyikan webview mail tanpa menghancurkannya.
+async function openMail() {
+  mailErrorEl.hidden = true;
+  mailOpenEl.disabled = true;
+  try {
+    await invoke("set_mail_mode", { visible: true });
+    mailOpen = true;
+    skillMode = true;
+    localPage = "mail";
+    applyModeUi();
+  } catch (e) {
+    mailOpen = false;
+    mailErrorEl.textContent = backendErrorText(e);
+    mailErrorEl.hidden = false;
+    applyModeUi();
+  } finally {
+    mailOpenEl.disabled = false;
+  }
+}
+
+mailOpenEl.addEventListener("click", openMail);
+document.getElementById("community-mail-open")
+  .addEventListener("click", () => {
+    if (localPage === "mail") return;
+    setSkillMode(true, "mail");
+  });
+
+menuMailEl.addEventListener("click", async () => {
+  if (localPage === "mail") {
+    // Klik Mail lagi saat webview mail tampil = balik ke kartu promo
+    // (webview disembunyikan, sesi mail tetap hidup).
+    if (!mailOpen) return;
+    try {
+      await invoke("set_mail_mode", { visible: false });
+    } catch (e) {
+      showError(() => backendErrorText(e));
+      return;
+    }
+    mailOpen = false;
+    applyModeUi();
+    return;
+  }
+  setSkillMode(true, "mail");
+});
+
+// Rust sumber kebenaran mode mail: aktivasi profil/tab dari mana pun
+// menyembunyikan webview mail dan mengabari lewat event ini. Overlay
+// modal tidak mengubah mode mail (hanya menyembunyikan sementara),
+// jadi tidak ada event saat modal buka/tutup.
+listen("mail-mode-changed", (event) => {
+  mailOpen = Boolean(event.payload);
+  if (mailOpen) {
+    localPage = "mail";
+  } else if (!skillMode) {
+    localPage = null;
+  }
+  applyModeUi();
+});
 
 menuSkillEl.addEventListener("click", () => {
   if (localPage === "skill") return;

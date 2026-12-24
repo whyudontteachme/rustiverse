@@ -352,6 +352,7 @@ body {
   cursor: pointer;
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.primary:hover { border-color: var(--accent-deep); }
 .add-submit { padding: .5rem .8rem; border-radius: var(--radius); flex: none; }
 button:focus-visible, input:focus-visible {
@@ -1253,6 +1254,45 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
   .community-scroll { overflow: visible; }
 }
 
+/* ---------- Rustiverse Mail (menu + kartu promo) ----------
+   Semua warna dari variabel tema existing, jadi ikut 4 tema
+   (pine/warm-paper/midnight-violet/mono-ink) tanpa palet baru. */
+.new-badge {
+  flex: none; margin-left: auto;
+  border-radius: 999px; padding: .08rem .55rem;
+  background: var(--accent-soft); color: var(--accent-soft-ink);
+  font-family: var(--label-font);
+  font-size: .68rem; font-weight: 700; letter-spacing: .08em;
+}
+.mail-page .mail-promo { max-width: 44rem; }
+.mail-promo {
+  display: flex; flex-direction: column; gap: .8rem;
+  background: var(--notice-bg);
+  border: 1px solid var(--notice-border);
+  border-radius: var(--sheet-radius);
+  padding: 1.3rem 1.4rem;
+}
+.mail-promo-compact { padding: 1rem; gap: .65rem; }
+.mail-promo-title {
+  margin: 0; display: flex; align-items: center; gap: .6rem;
+  font-size: 1.35rem; font-weight: 800; line-height: 1.15; color: var(--text);
+}
+.mail-promo-compact .mail-promo-title { font-size: 1.1rem; }
+.mail-promo-title .new-badge { margin-left: 0; }
+.mail-promo-text { margin: 0; color: var(--muted); line-height: 1.5; }
+.mail-promo-text strong { color: var(--text); }
+.mail-chips { display: flex; flex-wrap: wrap; gap: .45rem; }
+.mail-chip {
+  border: 1px solid var(--accent-soft-border); border-radius: 999px;
+  padding: .3rem .8rem; font-size: .88rem; color: var(--text);
+  background: var(--surface);
+}
+.mail-promo-actions {
+  display: flex; align-items: center; gap: .9rem; flex-wrap: wrap;
+}
+.mail-domain { color: var(--muted); font-size: .9rem; }
+.mail-note { margin: 0; color: var(--muted); font-size: .88rem; max-width: 44rem; }
+
 /* ---------- Quick switcher Ctrl+K (di atas chat) ---------- */
 .quick-switcher {
   position: fixed; inset: 0; z-index: 60;
@@ -1583,3 +1623,33 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
 }
 .row-drag, .row-pin { width:1.35rem; }
 .row .row-route, .row .row-rename, .row .row-delete { width:1.45rem; }
+
+/* Dialog ekspor/impor terenkripsi: pilihan radio, passphrase,
+   peringatan merah. Semua warna dari variabel tema existing. */
+.export-dialog { max-width: 34rem; max-height: calc(100vh - 3rem); overflow-y: auto; }
+.export-choice {
+  display: flex; gap: .7rem; align-items: flex-start;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: .8rem .9rem; margin: .6rem 0; cursor: pointer;
+}
+.export-choice:has(input:checked) { border-color: var(--accent); background: var(--surface); }
+.export-choice input { margin-top: .25rem; accent-color: var(--accent); }
+.export-choice small { display: block; color: var(--modal-muted); margin-top: .25rem; line-height: 1.45; }
+.export-badge {
+  font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  border: 1px solid var(--border); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem;
+  color: var(--accent);
+}
+.export-badge.warn { color: var(--warn-text, var(--rust)); }
+.passphrase-row { display: flex; gap: .5rem; align-items: stretch; }
+.passphrase-row .dialog-input { flex: 1; }
+.passphrase-strength { height: .35rem; border-radius: 999px; background: var(--border); margin-top: .6rem; overflow: hidden; }
+.passphrase-strength span { display: block; height: 100%; width: 0; background: var(--danger); transition: width .15s ease; }
+.passphrase-strength span.ok { background: var(--accent); }
+.export-danger {
+  border: 1px solid var(--danger); border-radius: var(--radius);
+  padding: .8rem .9rem; line-height: 1.5; font-weight: 600;
+  color: var(--danger) !important;
+}
+.import-preview-list { margin: .4rem 0; padding-left: 1.1rem; max-height: 12rem; overflow-y: auto; }
+.import-preview-list li { margin: .3rem 0; overflow-wrap: anywhere; }

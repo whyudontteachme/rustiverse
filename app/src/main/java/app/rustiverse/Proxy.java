@@ -253,6 +253,19 @@ final class Proxy {
         }
     }
 
+    /**
+     * Rute langsung untuk Rustiverse Mail: bersihkan override proxy
+     * process-wide sebelum webmail dimuat, supaya Mail tidak pernah
+     * ikut proxy profil Muse yang terakhir aktif. Profil yang dibuka
+     * lagi sesudahnya menerapkan rutenya sendiri lewat
+     * {@link #applyForProfile}. Callback FAILED berarti override
+     * lama masih terpasang — pemanggil tidak boleh memuat Mail
+     * (fail-closed, sama seperti profil ber-proxy).
+     */
+    static void applyDirect(Callback callback) {
+        clear(null, callback);
+    }
+
     /** Bersihkan override (profil tujuan tanpa proxy). */
     private static void clear(String profileId, Callback callback) {
         if (appliedRule == null || !supported()) {

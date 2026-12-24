@@ -44,6 +44,11 @@
       <span class="row-body"><span class="pname" data-i18n="teamMenu">Team</span></span>
       <span class="menu-hint" data-i18n="menuTeamHint">profiles</span>
     </button>
+    <button id="menu-mail" class="menu-item" aria-current="false">
+      <span class="menu-icon" aria-hidden="true">✉</span>
+      <span class="row-body"><span class="pname" data-i18n="mailMenu">Mail</span></span>
+      <span class="new-badge" data-i18n="mailNewBadge">NEW</span>
+    </button>
 
     <p class="mono section-label profile-label"><span data-i18n="profileAccounts">Account profiles</span><span id="profile-count" class="profile-count"></span></p>
     <div class="profile-tools">
@@ -118,7 +123,7 @@
       <span class="mono lang-label" data-i18n="backupLabel">Profiles backup</span>
       <button id="export-profiles" class="backup-btn" type="button" data-i18n="exportProfiles">Export profiles</button>
       <button id="import-profiles" class="backup-btn" type="button" data-i18n="importProfiles">Import profiles</button>
-      <input id="import-file" type="file" accept=".json,application/json" hidden>
+      <input id="import-file" type="file" accept=".json,.rvsx,application/json,application/octet-stream" hidden>
     </div>
     <!-- Hemat RAM: mode + ambang menit tidur tab/profil.
          Pengaturan persisten di Rust (memory-settings.json);
@@ -362,6 +367,23 @@
           <button id="community-ask" class="btn primary" type="button" data-i18n="communityAsk">Ask in Community ↗</button>
           <button id="community-open" class="btn" type="button" data-i18n="communityOpen">Open GitHub Discussions ↗</button>
           <p class="hint" data-i18n="communityIdentityNote">Threads open in your system browser, outside every Muse profile, so your GitHub login stays separate from your Muse accounts.</p>
+          <!-- Kartu promo Rustiverse Mail: tombolnya membuka halaman
+               Mail lokal (bukan langsung webmail), sama seperti menu
+               Mail di sidebar. -->
+          <div class="mail-promo mail-promo-compact">
+            <p class="mail-promo-title">✉ <span data-i18n="mailPromoTitle">Rustiverse Mail</span>
+              <span class="new-badge" data-i18n="mailNewBadge">NEW</span></p>
+            <p class="mail-promo-text" data-i18n-html="mailPromoTextHtml">Your own <strong>persistent mailbox @rustiverse.my.id</strong> — sign back in anytime with the same address, right inside Rustiverse.</p>
+            <div class="mail-chips">
+              <span class="mail-chip" data-i18n="mailChipFree">Free · 3 addresses</span>
+              <span class="mail-chip" data-i18n="mailChipInvite">Invite via Telegram</span>
+              <span class="mail-chip" data-i18n="mailChipPlus">Plus · no ads</span>
+            </div>
+            <div class="mail-promo-actions">
+              <button id="community-mail-open" class="btn primary" type="button" data-i18n="mailOpenPage">Open Mail →</button>
+              <span class="mail-domain">mail.rustiverse.my.id</span>
+            </div>
+          </div>
         </aside>
       </div>
     </div>
@@ -383,6 +405,39 @@
       <div id="team-grid" class="team-grid"></div>
       <p id="team-empty" class="skill-empty" hidden data-i18n="teamEmpty">No profiles yet. Add a profile in the left sidebar first.</p>
       <p class="hint team-note" data-i18n="teamNote">Status is an app-level page-activity heuristic (active / idle / sleeping) and task notes are filled in by you. Rustiverse does not read chat contents or orchestrate other accounts — each account stays in control of itself.</p>
+    </div>
+
+    <!-- Halaman Mail lokal: kartu promo Rustiverse Mail. Tombol Open
+         Mail menampilkan webview anak khusus mail.rustiverse.my.id
+         (label + sesi sendiri, direct tanpa proxy profil, tidak
+         memakai sesi profil Muse mana pun) di area konten ini;
+         webview profil diparkir Rust selama mode mail aktif, dan
+         tombol Back to profile / klik profil / menu lain
+         menyembunyikan webview mail tanpa menghancurkannya. -->
+    <div id="mail-page" class="skill-page mail-page" hidden>
+      <header class="skill-head">
+        <div>
+          <p class="mono skill-kicker" data-i18n="mailKicker">Rustiverse Mail</p>
+          <h2 data-i18n="mailTitle">Your mailbox, inside Rustiverse</h2>
+          <p class="skill-lede" data-i18n="mailLede">A separate mail session that never touches your Muse profiles — open it here, sign in with your Rustiverse Mail address, and jump back to any account without logging out of either.</p>
+        </div>
+      </header>
+      <div class="mail-promo">
+        <p class="mail-promo-title">✉ <span data-i18n="mailPromoTitle">Rustiverse Mail</span>
+          <span class="new-badge" data-i18n="mailNewBadge">NEW</span></p>
+        <p class="mail-promo-text" data-i18n-html="mailPromoTextHtml">Your own <strong>persistent mailbox @rustiverse.my.id</strong> — sign back in anytime with the same address, right inside Rustiverse.</p>
+        <div class="mail-chips">
+          <span class="mail-chip" data-i18n="mailChipFree">Free · 3 addresses</span>
+          <span class="mail-chip" data-i18n="mailChipInvite">Invite via Telegram</span>
+          <span class="mail-chip" data-i18n="mailChipPlus">Plus · no ads</span>
+        </div>
+        <div class="mail-promo-actions">
+          <button id="mail-open" class="btn primary" type="button" data-i18n="mailOpen">Open Mail →</button>
+          <span class="mail-domain">mail.rustiverse.my.id</span>
+        </div>
+        <p id="mail-error" class="error" role="alert" hidden></p>
+      </div>
+      <p class="hint mail-note" data-i18n="mailSessionNote">Mail runs in its own isolated session with a direct connection — it never uses a Muse profile's login or proxy. Registration is invite-only via Telegram @btwpay_id.</p>
     </div>
   </section>
 </div>
@@ -572,6 +627,76 @@
      unduhan, error, perintah install tersalin) tampil di sini dengan
      tombol tutup + auto-hilang; tidak ada notice nempel di sidebar. -->
 <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+
+<dialog id="export-dialog" class="dialog export-dialog" role="dialog"
+        aria-labelledby="export-title">
+  <p class="mono dialog-kicker" data-i18n="exportKicker">Profiles backup</p>
+  <h3 id="export-title" data-i18n="exportDialogTitle">Export profiles</h3>
+  <p data-i18n="exportDialogSub">Choose what leaves this device. Nothing is uploaded — the file stays yours.</p>
+  <label class="export-choice">
+    <input type="radio" name="export-mode" value="plain" checked>
+    <span>
+      <strong data-i18n="exportPlainTitle">Profiles only</strong>
+      <span class="export-badge" data-i18n="exportRecommended">Recommended</span>
+      <small data-i18n="exportPlainBody">Names, roles, task notes, order &amp; pins. No login sessions — you sign in again on the other device.</small>
+    </span>
+  </label>
+  <label class="export-choice">
+    <input type="radio" name="export-mode" value="move">
+    <span>
+      <strong data-i18n="exportMoveTitle">Move to another device</strong>
+      <span class="export-badge warn" data-i18n="exportEncryptedBadge">Encrypted</span>
+      <small data-i18n="exportMoveBody">Everything above, sealed with your passphrase. Works PC to Android, Android to PC, and across Windows / Linux / macOS.</small>
+    </span>
+  </label>
+  <div id="export-move-fields" hidden>
+    <label class="rename-pin">
+      <input id="export-include-sessions" type="checkbox">
+      <span data-i18n="exportIncludeSessions">Include login sessions</span>
+    </label>
+    <p class="dialog-note" data-i18n="exportIncludeSessionsHint">Off by default — only tick this when moving to your own device. Sessions are best-effort: the server may still ask you to sign in again.</p>
+    <label class="mono dialog-field-label" for="export-passphrase" data-i18n="passphraseLabel">Passphrase (min. 12 characters)</label>
+    <div class="passphrase-row">
+      <input id="export-passphrase" class="dialog-input" type="password" autocomplete="new-password">
+      <button id="export-passphrase-show" class="btn" type="button" data-i18n="showPassphrase">Show</button>
+    </div>
+    <label class="mono dialog-field-label" for="export-passphrase-confirm" data-i18n="passphraseConfirmLabel">Confirm passphrase</label>
+    <input id="export-passphrase-confirm" class="dialog-input" type="password" autocomplete="new-password">
+    <div class="passphrase-strength" aria-hidden="true"><span id="export-strength-bar"></span></div>
+    <p class="dialog-note" id="export-strength-text"></p>
+    <p class="export-danger" data-i18n="exportDanger">This file is equal to the password of every account inside it. Anyone who gets the file and the passphrase can sign in as you — no email code needed. Never send it through chat or email, delete it after importing, and remember: there is no recovery if you forget the passphrase.</p>
+    <p class="dialog-note" data-i18n="exportNeverIncluded">Never included: passwords, proxy credentials, supporter code, cookies from any site other than muse.ai &amp; auth.meta.com.</p>
+  </div>
+  <p id="export-error" class="error rename-error" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="export-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+    <button id="export-confirm" class="btn primary" type="button" data-i18n="exportConfirmPlain">Export profiles</button>
+  </div>
+</dialog>
+
+<dialog id="import-encrypted-dialog" class="dialog export-dialog" role="dialog"
+        aria-labelledby="import-encrypted-title">
+  <p class="mono dialog-kicker" data-i18n="exportKicker">Profiles backup</p>
+  <h3 id="import-encrypted-title" data-i18n="importEncryptedTitle">Import encrypted file</h3>
+  <p id="import-encrypted-file" class="dialog-note"></p>
+  <label class="mono dialog-field-label" for="import-passphrase" data-i18n="passphraseLabel">Passphrase (min. 12 characters)</label>
+  <div class="passphrase-row">
+    <input id="import-passphrase" class="dialog-input" type="password" autocomplete="current-password">
+    <button id="import-passphrase-show" class="btn" type="button" data-i18n="showPassphrase">Show</button>
+  </div>
+  <div id="import-preview" hidden>
+    <p class="mono dialog-field-label" id="import-preview-title"></p>
+    <ul id="import-preview-list" class="import-preview-list"></ul>
+    <p class="dialog-note" data-i18n="importPreviewNote">Order &amp; pins are kept. Sessions are restored on a best-effort basis — if the server rejects a moved session, that profile still imports and simply asks you to sign in again.</p>
+  </div>
+  <p id="import-encrypted-error" class="error rename-error" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="import-encrypted-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+    <button id="import-decrypt" class="btn primary" type="button" data-i18n="importDecrypt">Unlock preview</button>
+    <button id="import-apply" class="btn primary" type="button" data-i18n="importApply" hidden>Import profiles</button>
+  </div>
+</dialog>
 
 <script src="main.js"></script>
 </body>

@@ -1,6 +1,7 @@
 package app.rustiverse;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -117,8 +118,12 @@ public class TeamActivity extends Activity {
         intro.setLineSpacing(0, 1.3f);
         body.addView(intro);
 
-        List<Profiles.Profile> profiles = Profiles.load(this);
-        profiles.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+        List<Profiles.Profile> profiles = Profiles.sortedForDisplay(
+                this, Profiles.load(this), p -> {
+                    String status = statusOf(p);
+                    return "active".equals(status) ? 0
+                            : "sleeping".equals(status) ? 2 : 1;
+                });
 
         int active = 0;
         int idle = 0;
@@ -143,6 +148,20 @@ public class TeamActivity extends Activity {
                 sleeping)));
         chipsScroll.addView(chips);
         body.addView(chipsScroll);
+
+        Button sort = new Button(this);
+        sort.setText(Strings.f(this, "sort_label",
+                Strings.t(this, "sort_" + Profiles.sortMode(this))));
+        sort.setTextSize(14);
+        sort.setTextColor(theme.accentSoft);
+        sort.setTypeface(Typeface.DEFAULT_BOLD);
+        sort.setAllCaps(false);
+        sort.setBackground(theme.surface(12, this));
+        sort.setMinimumHeight(Theme.dp(this, 48));
+        LinearLayout.LayoutParams sortParams = matchWrap();
+        sortParams.topMargin = Theme.dp(this, 8);
+        sort.setOnClickListener(v -> showSortDialog());
+        body.addView(sort, sortParams);
 
         if (profiles.isEmpty()) {
             TextView empty = text(Strings.t(this, "team_empty"), 15,
@@ -184,6 +203,25 @@ public class TeamActivity extends Activity {
         note.setLineSpacing(0, 1.35f);
         note.setPadding(0, Theme.dp(this, 18), 0, 0);
         body.addView(note);
+    }
+
+    private void showSortDialog() {
+        String[] modes = Profiles.SORT_MODES;
+        String[] labels = new String[modes.length];
+        int checked = 0;
+        for (int i = 0; i < modes.length; i++) {
+            labels[i] = Strings.t(this, "sort_" + modes[i]);
+            if (modes[i].equals(Profiles.sortMode(this))) checked = i;
+        }
+        theme.styleDialog(new AlertDialog.Builder(this)
+                .setTitle(Strings.t(this, "sort_title"))
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    Profiles.setSortMode(this, modes[which]);
+                    d.dismiss();
+                    render();
+                })
+                .setNegativeButton(Strings.t(this, "cancel"), null)
+                .show(), this);
     }
 
     private String statusOf(Profiles.Profile p) {
@@ -238,26 +276,38 @@ public class TeamActivity extends Activity {
         head.addView(statusPill(status));
         card.addView(head);
 
-        TextView name = text(p.name, 18, theme.text, true);
-        name.setPadding(0, Theme.dp(this, 12), 0, 0);
+        TextView name = text(p.name, 17, theme.text, true);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setPadding(0, Theme.dp(this, 10), 0, 0);
         if (sleeping) name.setAlpha(0.55f);
         card.addView(name);
 
-        boolean hasRole = !meta.role.isEmpty();
-        TextView role = text(hasRole ? meta.role
-                : Strings.t(this, "team_no_role"), 14,
-                hasRole ? theme.accentSoft : theme.muted, hasRole);
-        if (!hasRole) role.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
-        role.setPadding(0, Theme.dp(this, 2), 0, 0);
-        card.addView(role);
-
-        boolean hasTask = !meta.taskNote.isEmpty();
-        TextView task = text(hasTask ? meta.taskNote
-                : Strings.t(this, "team_no_task"), 14, theme.muted, false);
-        if (!hasTask) task.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
-        task.setLineSpacing(0, 1.3f);
-        task.setPadding(0, Theme.dp(this, 8), 0, 0);
-        card.addView(task);
+        if (!meta.role.isEmpty()) {
+            TextView role = text(meta.role, 14, theme.accentSoft, true);
+            role.setSingleLine(true);
+            role.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            role.setPadding(0, Theme.dp(this, 2), 0, 0);
+            card.addView(role);
+        }
+        if (!meta.taskNote.isEmpty()) {
+            TextView task = text(meta.taskNote, 14, theme.muted, false);
+            task.setMaxLines(2);
+            task.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            task.setLineSpacing(0, 1.3f);
+            task.setPadding(0, Theme.dp(this, 6), 0, 0);
+            card.addView(task);
+        }
+        if (meta.role.isEmpty() && meta.taskNote.isEmpty()) {
+            TextView empty = text(Strings.t(this, "team_no_role")
+                    + " · " + Strings.t(this, "team_no_task"),
+                    12, theme.muted, false);
+            empty.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+            empty.setSingleLine(true);
+            empty.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            empty.setPadding(0, Theme.dp(this, 2), 0, 0);
+            card.addView(empty);
+        }
 
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.HORIZONTAL);
@@ -273,7 +323,46 @@ public class TeamActivity extends Activity {
                 theme.accentSoft, true);
         foot.addView(open);
         card.addView(foot);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        Button pin = smallAction("📌", Strings.f(this, meta.pinned
+                ? "unpin_profile_cd" : "pin_profile_cd", p.name));
+        pin.setAlpha(meta.pinned ? 1f : 0.38f);
+        pin.setOnClickListener(v -> {
+            Profiles.setPinned(this, p.id, !meta.pinned);
+            render();
+        });
+        actions.addView(pin, new LinearLayout.LayoutParams(
+                Theme.dp(this, 48), Theme.dp(this, 48)));
+        if ("manual".equals(Profiles.sortMode(this))) {
+            for (int delta : new int[]{-1, 1}) {
+                Button move = smallAction(delta < 0 ? "↑" : "↓",
+                        Strings.f(this, delta < 0
+                                ? "move_up_cd" : "move_down_cd", p.name));
+                move.setOnClickListener(v -> {
+                    if (Profiles.move(this, p.id, delta)) render();
+                });
+                actions.addView(move, new LinearLayout.LayoutParams(
+                        Theme.dp(this, 48), Theme.dp(this, 48)));
+            }
+        }
+        card.addView(actions);
         return card;
+    }
+
+    private Button smallAction(String label, String description) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setContentDescription(description);
+        button.setTextColor(theme.accentSoft);
+        button.setAllCaps(false);
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setPadding(0, 0, 0, 0);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        return button;
     }
 
     private View statusPill(String status) {

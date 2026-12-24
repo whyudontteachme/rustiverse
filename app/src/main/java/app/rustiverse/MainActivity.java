@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -54,6 +55,7 @@ public class MainActivity extends Activity {
     private LinearLayout listContainer;
     private TextView countLabel;
     private EditText searchInput;
+    private Button sortButton;
     private TextView supporterBadge;
     private Button supporterLink;
     private LinearLayout updateBannerContainer;
@@ -160,6 +162,18 @@ public class MainActivity extends Activity {
                 refreshList();
             }
         });
+
+        sortButton = new Button(this);
+        sortButton.setTextSize(14);
+        sortButton.setTextColor(theme.accentSoft);
+        sortButton.setTypeface(Typeface.DEFAULT_BOLD);
+        sortButton.setAllCaps(false);
+        sortButton.setBackground(theme.surface(12, this));
+        sortButton.setMinimumHeight(Theme.dp(this, 48));
+        LinearLayout.LayoutParams sortParams = matchWrap();
+        sortParams.topMargin = Theme.dp(this, 8);
+        body.addView(sortButton, sortParams);
+        sortButton.setOnClickListener(v -> showSortDialog());
 
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
@@ -574,10 +588,42 @@ public class MainActivity extends Activity {
         return button;
     }
 
+    private int statusRank(Profiles.Profile p) {
+        if (WebViewPool.isSleeping(p.id)) return 2;
+        return "active".equals(ActivityTracker.statusFor(p.id, false)) ? 0 : 1;
+    }
+
+    private String sortModeLabel(String mode) {
+        return Strings.t(this, "sort_" + mode);
+    }
+
+    private void showSortDialog() {
+        String[] modes = Profiles.SORT_MODES;
+        String[] labels = new String[modes.length];
+        int checked = 0;
+        for (int i = 0; i < modes.length; i++) {
+            labels[i] = sortModeLabel(modes[i]);
+            if (modes[i].equals(Profiles.sortMode(this))) checked = i;
+        }
+        theme.styleDialog(new AlertDialog.Builder(this)
+                .setTitle(Strings.t(this, "sort_title"))
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    Profiles.setSortMode(this, modes[which]);
+                    d.dismiss();
+                    refreshList();
+                })
+                .setNegativeButton(Strings.t(this, "cancel"), null)
+                .show(), this);
+    }
+
     private void refreshList() {
         if (listContainer == null) return;
         listContainer.removeAllViews();
         List<Profiles.Profile> profiles = Profiles.load(this);
+        if (sortButton != null) {
+            sortButton.setText(Strings.f(this, "sort_label",
+                    sortModeLabel(Profiles.sortMode(this))));
+        }
         countLabel.setText(Strings.f(this, "profile_count", profiles.size()));
         updateSupporterRow();
 
@@ -589,7 +635,8 @@ public class MainActivity extends Activity {
         String query = searchInput == null ? ""
                 : searchInput.getText().toString().trim().toLowerCase(Locale.ROOT);
         List<Profiles.Profile> visible = new ArrayList<>();
-        for (Profiles.Profile p : profiles) {
+        for (Profiles.Profile p : Profiles.sortedForDisplay(
+                this, profiles, this::statusRank)) {
             if (query.isEmpty() || matchesQuery(p, query)) visible.add(p);
         }
         if (visible.isEmpty()) {
@@ -602,10 +649,6 @@ public class MainActivity extends Activity {
             listContainer.addView(none);
             return;
         }
-
-        // Urut alfabetis nama: stabil dan gampang dicari saat akun
-        // banyak; profil terakhir dipakai ditandai aksen kartu.
-        visible.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
 
         String lastUsedId = Profiles.lastUsedProfileId(this);
         for (Profiles.Profile p : visible) {
@@ -787,6 +830,47 @@ public class MainActivity extends Activity {
         routeButton.setOnClickListener(v -> showRouteDialog(p));
         actions.addView(routeButton, new LinearLayout.LayoutParams(
                 0, Theme.dp(this, 48), 1f));
+
+        Button pin = new Button(this);
+        pin.setText("📌");
+        pin.setAlpha(meta.pinned ? 1f : 0.38f);
+        pin.setContentDescription(Strings.f(this, meta.pinned
+                ? "unpin_profile_cd" : "pin_profile_cd", p.name));
+        pin.setTextColor(theme.accentSoft);
+        pin.setAllCaps(false);
+        pin.setBackgroundColor(Color.TRANSPARENT);
+        pin.setPadding(0, 0, 0, 0);
+        pin.setMinWidth(0);
+        pin.setMinimumWidth(0);
+        pin.setOnClickListener(v -> {
+            Profiles.setPinned(this, p.id, !meta.pinned);
+            refreshList();
+        });
+        actions.addView(pin, new LinearLayout.LayoutParams(
+                Theme.dp(this, 48), Theme.dp(this, 48)));
+
+        boolean canMove = "manual".equals(Profiles.sortMode(this))
+                && (searchInput == null
+                    || searchInput.getText().toString().trim().isEmpty());
+        if (canMove) {
+            for (int delta : new int[]{-1, 1}) {
+                Button move = new Button(this);
+                move.setText(delta < 0 ? "↑" : "↓");
+                move.setContentDescription(Strings.f(this, delta < 0
+                        ? "move_up_cd" : "move_down_cd", p.name));
+                move.setTextColor(theme.accentSoft);
+                move.setAllCaps(false);
+                move.setBackgroundColor(Color.TRANSPARENT);
+                move.setPadding(0, 0, 0, 0);
+                move.setMinWidth(0);
+                move.setMinimumWidth(0);
+                move.setOnClickListener(v -> {
+                    if (Profiles.move(this, p.id, delta)) refreshList();
+                });
+                actions.addView(move, new LinearLayout.LayoutParams(
+                        Theme.dp(this, 48), Theme.dp(this, 48)));
+            }
+        }
 
         Button rename = new Button(this);
         rename.setText("✎");
@@ -1785,11 +1869,17 @@ public class MainActivity extends Activity {
                 Strings.t(this, "profile_role_hint"));
         EditText taskInput = dialogInput(meta.taskNote,
                 Strings.t(this, "profile_task_hint"));
+        CheckBox pinnedInput = new CheckBox(this);
+        pinnedInput.setText(Strings.t(this, "unpin_profile"));
+        pinnedInput.setChecked(meta.pinned);
+        pinnedInput.setTextColor(theme.text);
+        pinnedInput.setMinimumHeight(Theme.dp(this, 48));
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.addView(input);
         form.addView(roleInput);
         form.addView(taskInput);
+        form.addView(pinnedInput);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(Strings.t(this, "rename_profile_title"))
@@ -1825,6 +1915,7 @@ public class MainActivity extends Activity {
                     roleInput.getText().toString(), 40);
             updated.taskNote = Profiles.sanitizeText(
                     taskInput.getText().toString(), 120);
+            updated.pinned = pinnedInput.isChecked();
             Profiles.saveMeta(this, p.id, updated);
             if (Profiles.rename(this, p.id, name)) {
                 dialog.dismiss();

@@ -1542,3 +1542,44 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
 .team-note { margin: 0; color: var(--muted); line-height: 1.5; max-width: 56rem; }
 .team-foot .route.direct { color: var(--muted); }
 .team-foot .route.vpn { color: var(--accent-deep); }
+
+/* Urutan manual + pin + sort profil. */
+.profile-sort { display:flex; align-items:center; gap:.5rem; color:var(--sidebar-muted); font-size:.8rem; font-weight:700; }
+.profile-sort select { flex:1; min-width:0; border:1px solid var(--search-border); border-radius:var(--radius); background:var(--search-bg); color:var(--sidebar-text); font:inherit; padding:.38rem .5rem; }
+.profile-sort select:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+.row.drag-over, .team-card.drag-over { outline:2px dashed var(--accent-soft); outline-offset:-3px; }
+.row.dragging, .team-card.dragging { opacity:.55; }
+.row-drag, .row-pin, .team-pin {
+  flex:none; width:1.65rem; height:1.75rem; border:0; border-radius:var(--radius);
+  background:none; color:var(--sidebar-muted); font:inherit; cursor:pointer; padding:0;
+}
+.row-drag { cursor:grab; letter-spacing:-.18em; }
+.row-drag:active { cursor:grabbing; }
+.row-pin { opacity:.38; filter:grayscale(1); }
+.row-pin[aria-pressed="true"], .team-pin[aria-pressed="true"] { opacity:1; filter:none; color:var(--accent-soft); }
+.row-pin:hover, .row-drag:hover { color:var(--accent-ink); background:var(--accent); }
+.rename-pin { display:flex; align-items:center; gap:.55rem; margin-top:.85rem; color:var(--modal-text); font-weight:650; cursor:pointer; }
+.rename-pin input { width:1.05rem; height:1.05rem; accent-color:var(--accent); }
+/* Kartu Tim ringkas: email panjang ellipsis, placeholder kecil rata kiri. */
+.team-grid { grid-template-columns:repeat(auto-fill,minmax(15rem,1fr)); gap:.75rem; }
+.team-card { gap:.32rem; padding:.9rem .95rem; min-height:8.6rem; }
+.team-card-head { margin-bottom:.1rem; }
+.team-avatar { width:2.55rem; height:2.55rem; font-size:.95rem; }
+.team-head-actions { display:flex; align-items:center; gap:.25rem; }
+.team-pin { color:var(--muted); opacity:.42; filter:grayscale(1); }
+.team-pin:hover { color:var(--accent-ink); background:var(--accent); opacity:1; }
+.team-name { font-size:1rem; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.team-role { font-size:.86rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.team-empty-note { font-size:.8rem; text-align:left; color:var(--muted); font-weight:400; font-style:italic; }
+.team-task { font-size:.86rem; line-height:1.35; -webkit-line-clamp:2; }
+.team-foot { padding-top:.55rem; }
+.team-card > .team-name, .team-card > .team-role, .team-card > .team-task {
+  display:block; min-width:0; max-width:100%;
+}
+.team-empty-note { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .pname {
+  display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  overflow-wrap:normal; -webkit-line-clamp:1;
+}
+.row-drag, .row-pin { width:1.35rem; }
+.row .row-route, .row .row-rename, .row .row-delete { width:1.45rem; }

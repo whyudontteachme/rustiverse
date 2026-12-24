@@ -594,8 +594,8 @@ public class WebActivity extends Activity implements WebViewPool.Host {
     }
 
     /**
-     * Isi sheet: akun aktif selalu di atas, lalu urutan terakhir
-     * dipakai; pencarian menyaring nama. Baris terakhir tambah akun /
+     * Isi sheet mengikuti urutan tampil yang sama dengan daftar/Tim
+     * (pin + mode sort persisten); pencarian menyaring nama/peran. Baris terakhir tambah akun /
      * supporter, tidak pernah jalan buntu. Status OPEN dibaca dari
      * pool yang sama.
      */
@@ -605,7 +605,11 @@ public class WebActivity extends Activity implements WebViewPool.Host {
         List<Profiles.Profile> profiles = Profiles.load(this);
         String query = switcherQuery.trim().toLowerCase(java.util.Locale.ROOT);
         java.util.List<Profiles.Profile> visible = new java.util.ArrayList<>();
-        for (Profiles.Profile p : profiles) {
+        for (Profiles.Profile p : Profiles.sortedForDisplay(this, profiles,
+                profile -> WebViewPool.isSleeping(profile.id) ? 2
+                        : "active".equals(ActivityTracker.statusFor(
+                                profile.id, profile.id.equals(currentProfileId)))
+                            ? 0 : 1)) {
             Profiles.Meta searchMeta = Profiles.meta(this, p.id);
             if (query.isEmpty()
                     || p.name.toLowerCase(java.util.Locale.ROOT).contains(query)
@@ -616,13 +620,6 @@ public class WebActivity extends Activity implements WebViewPool.Host {
                 visible.add(p);
             }
         }
-        visible.sort((a, b) -> {
-            boolean aActive = a.id.equals(currentProfileId);
-            boolean bActive = b.id.equals(currentProfileId);
-            if (aActive != bActive) return aActive ? -1 : 1;
-            return Long.compare(Profiles.lastUsed(this, b.id),
-                    Profiles.lastUsed(this, a.id));
-        });
         for (Profiles.Profile p : visible) {
             switcherList.addView(switcherRow(p));
         }
@@ -744,6 +741,7 @@ public class WebActivity extends Activity implements WebViewPool.Host {
                         : "sleeping".equals(activity)
                             ? "activity_sleeping" : "activity_idle");
         StringBuilder subText = new StringBuilder();
+        if (meta.pinned) subText.append("📌 ");
         if (!meta.role.isEmpty()) subText.append(meta.role).append(" · ");
         subText.append(activityLabel).append(" · ")
                 .append(meta.routeLabel(this));

@@ -10,6 +10,8 @@ fn main() {
             "list_profiles",
             "add_profile",
             "rename_profile",
+            "set_profile_pinned",
+            "reorder_profiles",
             "open_profile",
             "update_profile_route",
             "open_profile_popup_url",

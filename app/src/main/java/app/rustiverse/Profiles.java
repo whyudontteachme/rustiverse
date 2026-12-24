@@ -8,7 +8,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Penyimpanan daftar profil akun (nama + id, TIDAK ada password) plus
@@ -44,6 +48,9 @@ public final class Profiles {
     private static final String KEY = "profiles_json";
     private static final String KEY_LAST_USED = "last_used_json";
     private static final String KEY_META = "profile_meta_json";
+    private static final String KEY_SORT_MODE = "profile_sort_mode";
+    public static final String[] SORT_MODES = {
+            "manual", "name", "role", "status", "recent"};
 
     /**
      * Metadata per profil: rute proxy saja.
@@ -57,6 +64,10 @@ public final class Profiles {
         public String proxyUrl = "";
         public String proxyLabel = "";
         public String proxyCountry = "";
+        /** Urutan manual persisten; -1 = profil lama/belum dinormalisasi. */
+        public long sortOrder = -1;
+        /** Disematkan: selalu grup atas di semua mode sort. */
+        public boolean pinned = false;
 
         public boolean hasProxy() {
             return proxyUrl != null && !proxyUrl.trim().isEmpty();
@@ -94,12 +105,147 @@ public final class Profiles {
 
     public static Profile add(Context context, String name) {
         List<Profile> list = load(context);
+        ensureOrder(context, list);
+        long nextOrder = 0;
+        for (Profile existing : list) {
+            nextOrder = Math.max(nextOrder, meta(context, existing.id).sortOrder + 1);
+        }
         String normalized = RustCore.normalizeName(name);
         Profile p = new Profile(RustCore.makeProfileId(),
                 normalized != null ? normalized : name.trim());
         list.add(p);
         save(context, list);
+        Meta meta = new Meta();
+        meta.sortOrder = nextOrder;
+        saveMeta(context, p.id, meta);
         return p;
+    }
+
+    public static String sortMode(Context context) {
+        String mode = prefs(context).getString(KEY_SORT_MODE, "manual");
+        for (String known : SORT_MODES) if (known.equals(mode)) return mode;
+        return "manual";
+    }
+
+    public static void setSortMode(Context context, String mode) {
+        for (String known : SORT_MODES) {
+            if (known.equals(mode)) {
+                prefs(context).edit().putString(KEY_SORT_MODE, mode).apply();
+                return;
+            }
+        }
+    }
+
+    /**
+     * Normalisasi order profil lama: nilai hilang/duplikat dinomori
+     * ulang mengikuti urutan daftar existing (stabil), nilai valid
+     * unik dipertahankan.
+     */
+    public static void ensureOrder(Context context, List<Profile> list) {
+        Set<Long> seen = new HashSet<>();
+        boolean valid = true;
+        for (Profile p : list) {
+            long order = meta(context, p.id).sortOrder;
+            if (order < 0 || !seen.add(order)) valid = false;
+        }
+        if (valid) return;
+        for (int i = 0; i < list.size(); i++) {
+            Meta meta = meta(context, list.get(i).id);
+            meta.sortOrder = i;
+            saveMeta(context, list.get(i).id, meta);
+        }
+    }
+
+    public interface StatusRank {
+        int rank(Profile profile);
+    }
+
+    /**
+     * Urutan tampil yang sama di daftar, Tim, dan switcher. Pinned
+     * selalu grup atas; mode non-manual hanya tampilan, tidak
+     * menimpa sortOrder. Tie-break urutan manual.
+     */
+    public static List<Profile> sortedForDisplay(Context context,
+            List<Profile> input, String mode, StatusRank statusRank) {
+        ensureOrder(context, input);
+        Map<String, Meta> metas = new HashMap<>();
+        Map<String, Integer> index = new HashMap<>();
+        for (int i = 0; i < input.size(); i++) {
+            metas.put(input.get(i).id, meta(context, input.get(i).id));
+            index.put(input.get(i).id, i);
+        }
+        List<Profile> out = new ArrayList<>(input);
+        out.sort((a, b) -> {
+            Meta ma = metas.get(a.id);
+            Meta mb = metas.get(b.id);
+            int pinned = Boolean.compare(mb.pinned, ma.pinned);
+            if (pinned != 0) return pinned;
+            int result = 0;
+            if ("name".equals(mode)) {
+                result = a.name.compareToIgnoreCase(b.name);
+            } else if ("role".equals(mode)) {
+                result = Boolean.compare(ma.role.isEmpty(), mb.role.isEmpty());
+                if (result == 0) result = ma.role.compareToIgnoreCase(mb.role);
+            } else if ("status".equals(mode) && statusRank != null) {
+                result = Integer.compare(statusRank.rank(a), statusRank.rank(b));
+            } else if ("recent".equals(mode)) {
+                result = Long.compare(lastUsed(context, b.id),
+                        lastUsed(context, a.id));
+            }
+            if (result != 0) return result;
+            result = Long.compare(ma.sortOrder, mb.sortOrder);
+            return result != 0 ? result
+                    : Integer.compare(index.get(a.id), index.get(b.id));
+        });
+        return out;
+    }
+
+    public static List<Profile> sortedForDisplay(Context context,
+            List<Profile> input, StatusRank statusRank) {
+        return sortedForDisplay(context, input, sortMode(context), statusRank);
+    }
+
+    public static void setPinned(Context context, String id, boolean pinned) {
+        Meta meta = meta(context, id);
+        meta.pinned = pinned;
+        saveMeta(context, id, meta);
+    }
+
+    /** Simpan urutan manual dari daftar id lengkap; set harus persis sama. */
+    public static boolean reorder(Context context, List<String> ids) {
+        List<Profile> list = load(context);
+        if (ids.size() != list.size()) return false;
+        Set<String> seen = new HashSet<>(ids);
+        if (seen.size() != ids.size()) return false;
+        for (Profile p : list) if (!seen.contains(p.id)) return false;
+        for (int i = 0; i < ids.size(); i++) {
+            Meta meta = meta(context, ids.get(i));
+            meta.sortOrder = i;
+            saveMeta(context, ids.get(i), meta);
+        }
+        return true;
+    }
+
+    /**
+     * Geser satu langkah di dalam grup pinned/unpinned yang sama.
+     * Mengembalikan false bila sudah di ujung grup.
+     */
+    public static boolean move(Context context, String id, int delta) {
+        List<Profile> manual = sortedForDisplay(
+                context, load(context), "manual", null);
+        int at = -1;
+        for (int i = 0; i < manual.size(); i++) {
+            if (manual.get(i).id.equals(id)) at = i;
+        }
+        int target = at + delta;
+        if (at < 0 || target < 0 || target >= manual.size()) return false;
+        if (meta(context, manual.get(at).id).pinned
+                != meta(context, manual.get(target).id).pinned) return false;
+        Profile moved = manual.remove(at);
+        manual.add(target, moved);
+        List<String> ids = new ArrayList<>();
+        for (Profile p : manual) ids.add(p.id);
+        return reorder(context, ids);
     }
 
     /**
@@ -159,6 +305,8 @@ public final class Profiles {
             meta.proxyUrl = o.optString("proxyUrl", "");
             meta.proxyLabel = o.optString("proxyLabel", "");
             meta.proxyCountry = o.optString("proxyCountry", "");
+            meta.sortOrder = o.optLong("sortOrder", -1);
+            meta.pinned = o.optBoolean("pinned", false);
         } catch (JSONException ignored) {
             // Data rusak: perlakukan sebagai belum diisi.
         }
@@ -177,6 +325,8 @@ public final class Profiles {
             o.put("proxyLabel", meta.proxyLabel == null ? "" : meta.proxyLabel);
             o.put("proxyCountry",
                     meta.proxyCountry == null ? "" : meta.proxyCountry);
+            o.put("sortOrder", meta.sortOrder);
+            o.put("pinned", meta.pinned);
             all.put(id, o);
             prefs(context).edit().putString(KEY_META, all.toString()).apply();
         } catch (JSONException ignored) {

@@ -139,9 +139,9 @@ function redactProxyUrl(text) {
   return { url: url.toString().replace(/\/$/, ""), redacted };
 }
 
-const IMPORT_MAX_PROFILES = 100;
+const IMPORT_MAX_PROFILES = 200;
 const IMPORT_MAX_NAME = 40;
-const IMPORT_MAX_LABEL = 40;
+const IMPORT_MAX_LABEL = 60;
 const IMPORT_MAX_COUNTRY = 56;
 const IMPORT_MAX_PROXY = 512;
 const IMPORT_MAX_ROLE = 40;
@@ -168,16 +168,24 @@ function validateImportData(data) {
       && (typeof data.exported_at !== "string" || data.exported_at.length > 64)) {
     return fail("exported_at");
   }
-  let settings = { theme: null, language: null };
+  let settings = { theme: null, language: null, sort_mode: null };
   if (data.settings !== undefined) {
     if (!data.settings || typeof data.settings !== "object"
         || Array.isArray(data.settings)) return fail("settings");
-    const { theme, language } = data.settings;
+    const { theme, language, sort_mode: sortMode } = data.settings;
     if (theme !== undefined && !THEMES.includes(theme)) return fail("settings.theme");
     if (language !== undefined && language !== "en" && language !== "id") {
       return fail("settings.language");
     }
-    settings = { theme: theme ?? null, language: language ?? null };
+    if (sortMode !== undefined
+        && !["manual", "name", "role", "status", "recent"].includes(sortMode)) {
+      return fail("settings.sort_mode");
+    }
+    settings = {
+      theme: theme ?? null,
+      language: language ?? null,
+      sort_mode: sortMode ?? null,
+    };
   }
   if (!Array.isArray(data.profiles)) return fail("profiles");
   if (data.profiles.length < 1 || data.profiles.length > IMPORT_MAX_PROFILES) {
@@ -185,7 +193,7 @@ function validateImportData(data) {
   }
   const profiles = [];
   let redactedCount = 0;
-  for (const entry of data.profiles) {
+  for (const [entryIndex, entry] of data.profiles.entries()) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       return fail("profile_type");
     }
@@ -201,6 +209,12 @@ function validateImportData(data) {
     if (importFieldError(taskNote, IMPORT_MAX_TASK)) return fail("profile_task_note");
     if (importFieldError(country, IMPORT_MAX_COUNTRY)) return fail("profile_country");
     if (importFieldError(proxy, IMPORT_MAX_PROXY)) return fail("profile_proxy");
+    const sortOrder = entry.sort_order ?? entryIndex;
+    const pinned = entry.pinned ?? false;
+    if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000) {
+      return fail("profile_sort_order");
+    }
+    if (typeof pinned !== "boolean") return fail("profile_pinned");
     let proxyUrl = "";
     if (proxy.trim()) {
       if (proxy.includes("•")) return fail("profile_proxy_masked");
@@ -227,8 +241,15 @@ function validateImportData(data) {
       label: label.trim(),
       country: country.trim(),
       proxy_url: proxyUrl,
+      sort_order: sortOrder,
+      pinned,
     });
   }
+  // Urutan file adalah urutan manual ekspor; sort_order/pinned
+  // membuatnya eksplisit walau entri file teracak. File lama tanpa
+  // field itu memakai indeks file (sort_order default di atas).
+  profiles.sort((a, b) => Number(b.pinned) - Number(a.pinned)
+    || a.sort_order - b.sort_order);
   return { ok: true, settings, profiles, redactedCount };
 }
 
@@ -263,6 +284,44 @@ function planImport(existingNames, importProfiles, currentCount, limit) {
   }
   return { planned, renamed, skippedLimit };
 }
+// Urutan tampil profil. Pinned selalu grup atas di semua mode;
+// mode non-manual hanya tampilan dan tidak menimpa sort_order.
+// Tie-break selalu urutan manual supaya hasil stabil.
+function sortedProfiles(list, mode) {
+  const rank = (profile) => profile.sleeping
+      || profile.activity_status === "sleeping" ? 2
+    : profile.activity_status === "active" ? 0 : 1;
+  return (Array.isArray(list) ? list : [])
+    .map((profile, index) => ({ profile, index }))
+    .sort((a, b) => {
+      const pinned = Number(Boolean(b.profile.pinned))
+        - Number(Boolean(a.profile.pinned));
+      if (pinned) return pinned;
+      let result = 0;
+      if (mode === "name") {
+        result = String(a.profile.name || "").localeCompare(
+          String(b.profile.name || ""), undefined, { sensitivity: "base" });
+      } else if (mode === "role") {
+        const ar = String(a.profile.role || "").trim();
+        const br = String(b.profile.role || "").trim();
+        result = Number(!ar) - Number(!br)
+          || ar.localeCompare(br, undefined, { sensitivity: "base" });
+      } else if (mode === "status") {
+        result = rank(a.profile) - rank(b.profile);
+      } else if (mode === "recent") {
+        result = Number(b.profile.last_used_at_ms || 0)
+          - Number(a.profile.last_used_at_ms || 0);
+      }
+      if (result) return result;
+      const orderA = Number.isFinite(a.profile.sort_order)
+        ? a.profile.sort_order : a.index;
+      const orderB = Number.isFinite(b.profile.sort_order)
+        ? b.profile.sort_order : b.index;
+      return orderA - orderB || a.index - b.index;
+    })
+    .map(({ profile }) => profile);
+}
+
 // Label ringkas tab dari domain + path URL: "muse.ai" untuk tab
 // utama, "accounts.google.com/o/oauth2…" untuk tab ekstra. Tooltip
 // tab tetap URL utuh. Fungsi murni (disimulasikan di node).
@@ -522,6 +581,17 @@ custom skill with license and source attribution.`,
     teamOpen: "Open profile →",
     teamNoRole: "No role yet",
     teamNoTask: "No task note",
+    sortLabel: "Sort",
+    sortManual: "Manual",
+    sortName: "Name A–Z",
+    sortRole: "Role",
+    sortStatus: "Status",
+    sortRecent: "Recently used",
+    pinProfile: "Pin {name}",
+    unpinProfile: "Unpin {name}",
+    pinnedProfile: "Pinned",
+    dragProfile: "Drag to reorder {name}",
+    dragManualOnly: "Switch Sort to Manual to drag profiles",
     teamEmpty: "No profiles yet. Add a profile in the left sidebar first.",
     teamNote: "Status is an app-level page-activity heuristic (active / idle / sleeping) and task notes are filled in by you. Rustiverse does not read chat contents or orchestrate other accounts — each account stays in control of itself.",
     communityKickerPage: "Community",
@@ -667,7 +737,7 @@ custom skill with license and source attribution.`,
     importSummary: "Import done: {added} profile(s) added, {renamed} renamed to avoid name clashes, {skippedLimit} skipped at your plan's account limit, {failed} failed.",
     importRenamedList: "Renamed: {list}.",
     importRedacted: "Proxy credentials found in the file were removed from {count} profile(s) — re-enter them in Route & proxy.",
-    importSettingsApplied: "Theme and language from the file were applied.",
+    importSettingsApplied: "Theme, language, and profile sort from the file were applied.",
     errExportInvalid: "export request was not valid",
     errExportWrite: "failed to write the export file ({detail})",
     errSaveMemorySettings: "failed to save memory saver settings ({detail})",
@@ -878,6 +948,17 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     teamOpen: "Buka profil →",
     teamNoRole: "Belum ada peran",
     teamNoTask: "Belum ada catatan tugas",
+    sortLabel: "Urutkan",
+    sortManual: "Manual",
+    sortName: "Nama A–Z",
+    sortRole: "Peran",
+    sortStatus: "Status",
+    sortRecent: "Terakhir dipakai",
+    pinProfile: "Sematkan {name}",
+    unpinProfile: "Lepas sematan {name}",
+    pinnedProfile: "Disematkan",
+    dragProfile: "Seret untuk mengurutkan {name}",
+    dragManualOnly: "Ganti Urutkan ke Manual untuk menyeret profil",
     teamEmpty: "Belum ada profil. Tambah profil di sidebar kiri dulu.",
     teamNote: "Status adalah heuristik aktivitas halaman tingkat aplikasi (aktif / idle / tidur) dan catatan tugas diisi manual olehmu. Rustiverse tidak membaca isi chat dan tidak mengorkestrasi akun lain — tiap akun tetap pegang kendali sendiri.",
     communityKickerPage: "Komunitas",
@@ -1023,7 +1104,7 @@ custom skill dengan atribusi lisensi dan sumbernya.`,
     importSummary: "Impor selesai: {added} profil ditambahkan, {renamed} diganti nama karena bentrok, {skippedLimit} dilewati karena batas akun paketmu, {failed} gagal.",
     importRenamedList: "Diganti nama: {list}.",
     importRedacted: "Kredensial proxy yang ada di file dibuang dari {count} profil — masukkan lagi di Rute & proxy.",
-    importSettingsApplied: "Tema dan bahasa dari file diterapkan.",
+    importSettingsApplied: "Tema, bahasa, dan urutan profil dari file diterapkan.",
     errExportInvalid: "permintaan ekspor tidak valid",
     errExportWrite: "gagal menulis file ekspor ({detail})",
     errSaveMemorySettings: "gagal menyimpan pengaturan hemat RAM ({detail})",
@@ -1151,6 +1232,7 @@ const copyDialog = document.getElementById("copy-dialog");
 const tabListEl = document.getElementById("tab-list");
 const tabNewEl = document.getElementById("tab-new");
 const profileSearchEl = document.getElementById("profile-search");
+const profileSortEl = document.getElementById("profile-sort");
 const routeDialog = document.getElementById("route-dialog");
 const supporterDialog = document.getElementById("supporter-dialog");
 const supporterBadgeEl = document.getElementById("supporter-badge");
@@ -1188,6 +1270,15 @@ let pendingRoute = null; // profil menunggu modal rute & proxy
 let routeReturnFocus = null; // tombol rute yang membuka modal
 let routeSnapshot = ""; // isi form saat modal dibuka (deteksi perubahan)
 let profileQuery = ""; // pencarian profil di sidebar
+const PROFILE_SORT_KEY = "rustiverse.profileSort";
+let profileSortMode = "manual";
+try {
+  const savedSort = localStorage.getItem(PROFILE_SORT_KEY);
+  if (["manual", "name", "role", "status", "recent"].includes(savedSort)) {
+    profileSortMode = savedSort;
+  }
+} catch { /* default Manual */ }
+let draggedProfileId = null;
 let supporter = null; // { tier, limit, count } dari Rust; null = belum termuat
 let supporterReturnFocus = null; // tombol yang membuka modal supporter
 let supporterLimitHit = false; // modal dibuka karena kena batas akun
@@ -1604,10 +1695,104 @@ function routeLabel(profile) {
   return label || country || t("proxyOn");
 }
 
+function displayProfiles() {
+  return sortedProfiles(profiles, profileSortMode);
+}
+
+async function toggleProfilePin(profile) {
+  showError(null);
+  try {
+    await invoke("set_profile_pinned", {
+      id: profile.id,
+      pinned: !profile.pinned,
+    });
+  } catch (e) {
+    showError(() => backendErrorText(e), profile.id);
+  }
+  refresh();
+}
+
+function pinButton(profile, className) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = "📌";
+  button.title = t(profile.pinned ? "unpinProfile" : "pinProfile",
+    { name: profile.name });
+  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-pressed", profile.pinned ? "true" : "false");
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleProfilePin(profile);
+  });
+  return button;
+}
+
+// Drag reorder hanya mode Manual. Target harus grup pin yang sama,
+// jadi drag tidak pernah mengacaukan aturan pinned selalu di atas.
+function attachProfileDrag(el, profile, handle = el, ignoreQuery = false) {
+  const enabled = profileSortMode === "manual" && (ignoreQuery || !profileQuery.trim());
+  handle.draggable = enabled;
+  if (handle !== el) {
+    handle.title = enabled
+      ? t("dragProfile", { name: profile.name })
+      : t("dragManualOnly");
+    handle.setAttribute("aria-label", handle.title);
+  }
+  handle.addEventListener("dragstart", (event) => {
+    if (!enabled) {
+      event.preventDefault();
+      return;
+    }
+    draggedProfileId = profile.id;
+    el.classList.add("dragging");
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", profile.id);
+  });
+  handle.addEventListener("dragend", () => {
+    draggedProfileId = null;
+    el.classList.remove("dragging");
+    document.querySelectorAll(".drag-over")
+      .forEach((node) => node.classList.remove("drag-over"));
+  });
+  el.addEventListener("dragover", (event) => {
+    const dragged = profiles.find((p) => p.id === draggedProfileId);
+    if (!enabled || !dragged || dragged.id === profile.id
+        || Boolean(dragged.pinned) !== Boolean(profile.pinned)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    el.classList.add("drag-over");
+  });
+  el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
+  el.addEventListener("drop", async (event) => {
+    el.classList.remove("drag-over");
+    const dragged = profiles.find((p) => p.id === draggedProfileId);
+    if (!enabled || !dragged || dragged.id === profile.id
+        || Boolean(dragged.pinned) !== Boolean(profile.pinned)) return;
+    event.preventDefault();
+    const rect = el.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    const manual = sortedProfiles(profiles, "manual")
+      .filter((p) => p.id !== dragged.id);
+    const targetIndex = manual.findIndex((p) => p.id === profile.id);
+    manual.splice(targetIndex + (after ? 1 : 0), 0, dragged);
+    // Optimistic: nomor ulang lokal, backend memvalidasi set id.
+    manual.forEach((p, index) => { p.sort_order = index; });
+    renderProfiles();
+    try {
+      await invoke("reorder_profiles", { ids: manual.map((p) => p.id) });
+    } catch (e) {
+      showError(() => backendErrorText(e), dragged.id);
+    }
+    refresh();
+  });
+}
+
 function visibleProfiles() {
   const query = profileQuery.trim().toLowerCase();
-  if (!query) return profiles;
-  return profiles.filter((profile) =>
+  const ordered = displayProfiles();
+  if (!query) return ordered;
+  return ordered.filter((profile) =>
     [profile.name, profile.role || "", profile.task_note || "", profile.proxy_label || "", profile.proxy_country || ""]
       .join(" ")
       .toLowerCase()
@@ -1618,6 +1803,9 @@ function visibleProfiles() {
 // Render daftar profil sidebar (dengan filter pencarian) dari state
 // profiles yang sudah ada, tanpa invoke.
 function renderProfiles() {
+  if (profileSortEl && profileSortEl.value !== profileSortMode) {
+    profileSortEl.value = profileSortMode;
+  }
   if (localPage === "team") renderTeam();
   const list = visibleProfiles();
   if (profiles.length && !list.length) {
@@ -1632,6 +1820,13 @@ function renderProfiles() {
 
 profileSearchEl.addEventListener("input", () => {
   profileQuery = profileSearchEl.value;
+  renderProfiles();
+});
+profileSortEl.addEventListener("change", () => {
+  profileSortMode = profileSortEl.value;
+  try {
+    localStorage.setItem(PROFILE_SORT_KEY, profileSortMode);
+  } catch { /* pilihan tetap berlaku sesi ini */ }
   renderProfiles();
 });
 
@@ -1756,7 +1951,13 @@ function row(profile) {
   deleteBtn.setAttribute("aria-label", deleteBtn.title);
   deleteBtn.addEventListener("click", () => openDeleteDialog(profile, deleteBtn));
 
-  actions.append(routeBtn, renameBtn, deleteBtn);
+  const dragHandle = document.createElement("button");
+  dragHandle.type = "button";
+  dragHandle.className = "row-drag";
+  dragHandle.textContent = "⠿";
+  attachProfileDrag(el, profile, dragHandle);
+  actions.append(dragHandle, pinButton(profile, "row-pin"),
+    routeBtn, renameBtn, deleteBtn);
   el.append(main, actions);
   return el;
 }
@@ -1793,18 +1994,20 @@ function renderTeam() {
     chip("teamSummarySleeping", counts.sleeping),
   );
   teamEmptyEl.hidden = profiles.length > 0;
-  teamGridEl.replaceChildren(...profiles.map(teamCard));
+  teamGridEl.replaceChildren(...displayProfiles().map(teamCard));
 }
 
 function teamCard(profile) {
   const activity = profileActivity(profile);
-  const card = document.createElement("button");
-  card.type = "button";
+  const card = document.createElement("article");
   card.className = "team-card" + (profile.active ? " current" : "")
     + (profile.sleeping ? " sleeping" : "");
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
   card.setAttribute("aria-label",
     `${profile.name} — ${t("teamOpen")}`);
-  card.title = t("activityTitle");
+  card.title = `${profile.name}\n${t("activityTitle")}`;
+  attachProfileDrag(card, profile, card, true);
 
   const head = document.createElement("span");
   head.className = "team-card-head";
@@ -1815,17 +2018,36 @@ function teamCard(profile) {
   pill.className = "team-pill activity-" + activity;
   pill.textContent = "● " + t(activity === "active" ? "activityActive"
     : activity === "sleeping" ? "activitySleeping" : "activityIdle");
-  head.append(avatar, pill);
+  const headActions = document.createElement("span");
+  headActions.className = "team-head-actions";
+  headActions.append(pill, pinButton(profile, "team-pin"));
+  head.append(avatar, headActions);
 
   const name = document.createElement("span");
   name.className = "team-name";
   name.textContent = profile.name;
-  const role = document.createElement("span");
-  role.className = "team-role" + (profile.role ? "" : " empty");
-  role.textContent = profile.role || t("teamNoRole");
-  const task = document.createElement("span");
-  task.className = "team-task" + (profile.task_note ? "" : " empty");
-  task.textContent = profile.task_note || t("teamNoTask");
+  name.title = profile.name;
+  const details = [];
+  if (profile.role) {
+    const role = document.createElement("span");
+    role.className = "team-role";
+    role.textContent = profile.role;
+    role.title = profile.role;
+    details.push(role);
+  }
+  if (profile.task_note) {
+    const task = document.createElement("span");
+    task.className = "team-task";
+    task.textContent = profile.task_note;
+    task.title = profile.task_note;
+    details.push(task);
+  }
+  if (!details.length) {
+    const empty = document.createElement("span");
+    empty.className = "team-role team-empty-note";
+    empty.textContent = `${t("teamNoRole")} · ${t("teamNoTask")}`;
+    details.push(empty);
+  }
 
   const foot = document.createElement("span");
   foot.className = "team-foot";
@@ -1837,8 +2059,8 @@ function teamCard(profile) {
   open.textContent = t("teamOpen");
   foot.append(route, open);
 
-  card.append(head, name, role, task, foot);
-  card.addEventListener("click", async () => {
+  card.append(head, name, ...details, foot);
+  const openCard = async () => {
     showError(null);
     try {
       await invoke("open_profile", { id: profile.id });
@@ -1846,6 +2068,13 @@ function teamCard(profile) {
       showError(() => backendErrorText(e), profile.id);
     }
     refresh();
+  };
+  card.addEventListener("click", openCard);
+  card.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openCard();
+    }
   });
   return card;
 }
@@ -1918,18 +2147,11 @@ let quickVisible = [];
 
 function quickProfiles() {
   const query = quickInputEl.value.trim().toLowerCase();
-  return profiles
+  return displayProfiles()
     .filter((profile) => !query
-      || [profile.name, profile.proxy_label || "", profile.proxy_country || ""]
-        .join(" ").toLowerCase().includes(query))
-    .map((profile, index) => ({ profile, index }))
-    .sort((a, b) => {
-      if (a.profile.active !== b.profile.active) {
-        return a.profile.active ? -1 : 1;
-      }
-      return a.index - b.index;
-    })
-    .map(({ profile }) => profile);
+      || [profile.name, profile.role || "", profile.task_note || "",
+        profile.proxy_label || "", profile.proxy_country || ""]
+        .join(" ").toLowerCase().includes(query));
 }
 
 function renderQuick() {
@@ -1964,7 +2186,7 @@ function renderQuick() {
       name.textContent = profile.name;
       const meta = document.createElement("span");
       meta.className = "pmeta";
-      meta.textContent = `${profile.has_proxy ? "⬢" : "○"} ${routeLabel(profile)}`;
+      meta.textContent = `${profile.pinned ? "📌 " : ""}${profile.has_proxy ? "⬢" : "○"} ${routeLabel(profile)}`;
       body.append(name, meta);
       row.append(avatar, body);
       const pill = (text, cls) => {
@@ -2194,6 +2416,7 @@ async function openRenameDialog(profile, opener) {
   input.value = profile.name;
   document.getElementById("rename-role").value = profile.role || "";
   document.getElementById("rename-task").value = profile.task_note || "";
+  document.getElementById("rename-pinned").checked = Boolean(profile.pinned);
   renameErrorRender = null;
   renderRenameError();
   await setOverlay(true);
@@ -2252,14 +2475,18 @@ document.getElementById("rename-form").addEventListener("submit", async (event) 
   }
   const role = normalizeNameInput(document.getElementById("rename-role").value);
   const taskNote = normalizeNameInput(document.getElementById("rename-task").value);
+  const pinned = document.getElementById("rename-pinned").checked;
   if (name === profile.name && role === (profile.role || "")
-      && taskNote === (profile.task_note || "")) {
+      && taskNote === (profile.task_note || "")
+      && pinned === Boolean(profile.pinned)) {
     closeRenameDialog();
     return;
   }
   showError(null);
   try {
-    await invoke("rename_profile", { id: profile.id, name, role, taskNote });
+    await invoke("rename_profile", {
+      id: profile.id, name, role, taskNote, pinned,
+    });
   } catch (e) {
     fail(() => backendErrorText(e));
     return;
@@ -2718,6 +2945,7 @@ document.getElementById("export-profiles").addEventListener("click", async () =>
     const result = await invoke("export_profiles", {
       theme,
       language: lang,
+      sortMode: profileSortMode,
       exportedAt: new Date().toISOString(),
     });
     showBackupNotice(() => {
@@ -2768,15 +2996,19 @@ importFileEl.addEventListener("change", async () => {
   );
   let added = 0;
   let failed = 0;
-  for (const entry of plan.planned) {
+  // Profil impor menempel setelah profil existing di grup pinnya;
+  // urutan relatif + pin dari file dipertahankan.
+  const importBaseOrder = profiles.reduce(
+    (max, p) => Math.max(max, Number(p.sort_order) || 0), -1) + 1;
+  for (const [importIndex, entry] of plan.planned.entries()) {
     try {
       const created = await invoke("add_profile", { name: entry.name });
-      if (entry.role || entry.task_note) {
-        await invoke("rename_profile", {
-          id: created.id, name: entry.name,
-          role: entry.role || "", taskNote: entry.task_note || "",
-        });
-      }
+      await invoke("rename_profile", {
+        id: created.id, name: entry.name,
+        role: entry.role || "", taskNote: entry.task_note || "",
+        pinned: Boolean(entry.pinned),
+        sortOrder: importBaseOrder + importIndex,
+      });
       if (entry.proxy_url || entry.label || entry.country) {
         await invoke("update_profile_route", {
           id: created.id,
@@ -2805,6 +3037,14 @@ importFileEl.addEventListener("change", async () => {
   }
   if (validated.settings.language && validated.settings.language !== lang) {
     setLanguage(validated.settings.language);
+    settingsApplied = true;
+  }
+  if (validated.settings.sort_mode
+      && validated.settings.sort_mode !== profileSortMode) {
+    profileSortMode = validated.settings.sort_mode;
+    try {
+      localStorage.setItem(PROFILE_SORT_KEY, profileSortMode);
+    } catch { /* pilihan tetap berlaku sesi ini */ }
     settingsApplied = true;
   }
   const summary = {
@@ -3037,7 +3277,8 @@ setInterval(async () => {
   try {
     const next = await invoke("list_profiles");
     const signature = (list) => list.map((p) =>
-      [p.id, p.activity_status, p.role, p.task_note, p.sleeping].join(":")).join("|");
+      [p.id, p.activity_status, p.role, p.task_note, p.sleeping,
+        p.pinned, p.sort_order, p.last_used_at_ms].join(":")).join("|");
     if (signature(next) !== signature(profiles)) {
       profiles = next;
       renderProfiles();
@@ -3277,7 +3518,7 @@ function syncTargetOptions() {
   for (const select of [skillTargetEl, askTargetEl]) {
     const previous = select.value;
     select.replaceChildren(
-      ...profiles.map((p) => {
+      ...displayProfiles().map((p) => {
         const option = document.createElement("option");
         option.value = p.id;
         option.textContent = p.active ? t("targetActive", { name: p.name }) : p.name;

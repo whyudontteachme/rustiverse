@@ -19,9 +19,15 @@ import java.util.TimeZone;
  * Ekspor/impor profil + pengaturan sebagai JSON:
  * <pre>
  * {"app":"rustiverse","schema_version":1,"exported_at":"...Z",
- *  "settings":{"theme":"pine","language":"en"},
- *  "profiles":[{"name":"...","label":"...","country":"...",
- *               "proxy_url":"http://host:port"}]}
+ *  "settings":{"theme":"pine","language":"en","sort_mode":"manual"},
+ *  "profiles":[{"name":"...","role":"...","task_note":"...",
+ *               "label":"...","country":"...",
+ *               "proxy_url":"http://host:port",
+ *               "sort_order":0,"pinned":true}]}
+ *
+ * Schema 1 aditif dan sama persis dengan desktop Windows/macOS/
+ * Linux: file lama tanpa sort_order/pinned/sort_mode tetap terbaca,
+ * versi lama mengabaikan field baru itu.
  * </pre>
  *
  * Yang TIDAK PERNAH ikut: sesi login WebView, password apa pun, kode
@@ -73,7 +79,9 @@ final class Backup {
         int redacted = 0;
         int dropped = 0;
         JSONArray profiles = new JSONArray();
-        List<Profiles.Profile> list = Profiles.load(context);
+        List<Profiles.Profile> list = Profiles.sortedForDisplay(
+                context, Profiles.load(context), "manual", null);
+        int exportIndex = 0;
         for (Profiles.Profile profile : list) {
             Profiles.Meta meta = Profiles.meta(context, profile.id);
             CleanProxy clean = cleanProxy(meta.proxyUrl);
@@ -90,6 +98,8 @@ final class Backup {
                 entry.put("country", meta.proxyCountry == null
                         ? "" : meta.proxyCountry);
                 entry.put("proxy_url", clean.url);
+                entry.put("sort_order", exportIndex++);
+                entry.put("pinned", meta.pinned);
                 profiles.put(entry);
             } catch (JSONException ignored) {
                 // JSONObject dari string biasa tidak melempar di praktik.
@@ -101,6 +111,7 @@ final class Backup {
             JSONObject settings = new JSONObject();
             settings.put("theme", Theme.savedId(context));
             settings.put("language", Strings.lang(context));
+            settings.put("sort_mode", Profiles.sortMode(context));
             root.put("app", "rustiverse");
             root.put("schema_version", SCHEMA_VERSION);
             root.put("exported_at", isoNow());
@@ -134,10 +145,13 @@ final class Backup {
         final String proxyUrl; // "" = tanpa proxy, selalu tanpa kredensial
         final boolean proxyRedacted;
         final boolean proxyDropped;
+        final long sortOrder;
+        final boolean pinned;
 
         Entry(String name, String role, String taskNote, String label,
               String country, String proxyUrl,
-              boolean proxyRedacted, boolean proxyDropped) {
+              boolean proxyRedacted, boolean proxyDropped,
+              long sortOrder, boolean pinned) {
             this.name = name;
             this.role = role;
             this.taskNote = taskNote;
@@ -146,12 +160,15 @@ final class Backup {
             this.proxyUrl = proxyUrl;
             this.proxyRedacted = proxyRedacted;
             this.proxyDropped = proxyDropped;
+            this.sortOrder = sortOrder;
+            this.pinned = pinned;
         }
     }
 
     static final class ParsedImport {
         String theme;    // null bila tidak ada/tidak valid di file
         String language; // null bila tidak ada/tidak valid di file
+        String sortMode; // null bila tidak ada/tidak valid di file
         final List<Entry> entries = new ArrayList<>();
         /** Entri profil yang dilewati karena tidak valid. */
         int invalidCount;
@@ -199,6 +216,12 @@ final class Backup {
             if ("en".equals(language) || "id".equals(language)) {
                 parsed.language = language;
             }
+            String sortMode = optStringOrNull(settings, "sort_mode");
+            if (sortMode != null) {
+                for (String known : Profiles.SORT_MODES) {
+                    if (known.equals(sortMode)) parsed.sortMode = sortMode;
+                }
+            }
         }
 
         for (int i = 0; i < profiles.length(); i++) {
@@ -220,13 +243,37 @@ final class Backup {
             String label = optStringOrNull(entry, "label");
             String country = optStringOrNull(entry, "country");
             String proxyUrl = optStringOrNull(entry, "proxy_url");
+            Object rawOrder = entry.opt("sort_order");
+            Object rawPinned = entry.opt("pinned");
+            long sortOrder = i;
+            boolean pinned = false;
+            boolean orderValid = true;
+            if (rawOrder != null) {
+                if (rawOrder instanceof Number
+                        && ((Number) rawOrder).doubleValue()
+                            == Math.floor(((Number) rawOrder).doubleValue())
+                        && ((Number) rawOrder).longValue() >= 0
+                        && ((Number) rawOrder).longValue() <= 100000) {
+                    sortOrder = ((Number) rawOrder).longValue();
+                } else {
+                    orderValid = false;
+                }
+            }
+            if (rawPinned != null) {
+                if (rawPinned instanceof Boolean) {
+                    pinned = (Boolean) rawPinned;
+                } else {
+                    orderValid = false;
+                }
+            }
             // Field yang ada tapi bukan string = entri rusak.
             if (name == null
                     || (entry.has("role") && role == null)
                     || (entry.has("task_note") && taskNote == null)
                     || (entry.has("label") && label == null)
                     || (entry.has("country") && country == null)
-                    || (entry.has("proxy_url") && proxyUrl == null)) {
+                    || (entry.has("proxy_url") && proxyUrl == null)
+                    || !orderValid) {
                 parsed.invalidCount++;
                 continue;
             }
@@ -234,8 +281,16 @@ final class Backup {
             parsed.entries.add(new Entry(name,
                     sanitizeText(role, 40), sanitizeText(taskNote, 120),
                     sanitizeText(label, 60), sanitizeText(country, 40),
-                    clean.url, clean.hadCredentials, clean.dropped));
+                    clean.url, clean.hadCredentials, clean.dropped,
+                    sortOrder, pinned));
         }
+        // File ekspor sudah urut manual; sort_order/pinned membuat
+        // urutan itu eksplisit. File lama memakai indeks file.
+        parsed.entries.sort((a, b) -> {
+            int pinned = Boolean.compare(b.pinned, a.pinned);
+            return pinned != 0 ? pinned
+                    : Long.compare(a.sortOrder, b.sortOrder);
+        });
         return parsed;
     }
 
@@ -388,6 +443,13 @@ final class Backup {
                 existing.size(), Supporter.limit(context));
         summary.skippedLimit = plan.skippedLimit;
 
+        Profiles.ensureOrder(context, existing);
+        long importBaseOrder = 0;
+        for (Profiles.Profile profile : existing) {
+            importBaseOrder = Math.max(importBaseOrder,
+                    Profiles.meta(context, profile.id).sortOrder + 1);
+        }
+        int importIndex = 0;
         for (PlannedEntry planned : plan.toAdd) {
             Profiles.Profile created = Profiles.add(context,
                     planned.finalName);
@@ -397,6 +459,10 @@ final class Backup {
             meta.proxyUrl = planned.entry.proxyUrl;
             meta.proxyLabel = planned.entry.label;
             meta.proxyCountry = planned.entry.country;
+            // Menempel setelah profil existing di grup pinnya;
+            // urutan relatif + pin dari file dipertahankan.
+            meta.sortOrder = importBaseOrder + importIndex++;
+            meta.pinned = planned.entry.pinned;
             Profiles.saveMeta(context, created.id, meta);
             summary.added++;
             if (planned.renamed) {
@@ -413,6 +479,10 @@ final class Backup {
         }
         if (parsed.language != null) {
             Strings.setLang(context, "id".equals(parsed.language));
+            summary.settingsApplied = true;
+        }
+        if (parsed.sortMode != null) {
+            Profiles.setSortMode(context, parsed.sortMode);
             summary.settingsApplied = true;
         }
         return summary;

@@ -149,6 +149,22 @@ final class Strings {
         put("team_back_cd", "Back", "Kembali");
         put("team_card_cd", "Profile %1$s, tap to open",
                 "Profil %1$s, ketuk untuk membuka");
+        put("sort_label", "Sort: %1$s  ▾", "Urutkan: %1$s  ▾");
+        put("sort_title", "Sort profiles", "Urutkan profil");
+        put("sort_manual", "Manual", "Manual");
+        put("sort_name", "Name A–Z", "Nama A–Z");
+        put("sort_role", "Role", "Peran");
+        put("sort_status", "Status", "Status");
+        put("sort_recent", "Recently used", "Terakhir dipakai");
+        put("pin_profile", "Pin", "Sematkan");
+        put("unpin_profile", "Pinned", "Disematkan");
+        put("pin_profile_cd", "Pin profile %1$s", "Sematkan profil %1$s");
+        put("unpin_profile_cd", "Unpin profile %1$s",
+                "Lepas sematan profil %1$s");
+        put("move_up_cd", "Move profile %1$s up",
+                "Geser profil %1$s ke atas");
+        put("move_down_cd", "Move profile %1$s down",
+                "Geser profil %1$s ke bawah");
         put("community_caption",
                 "Ask which skills are worth installing and show your setup. "
                         + "Reading is free; writing uses your GitHub account.",
@@ -1029,12 +1045,14 @@ final class Strings {
                 "Import profiles",
                 "Impor profil");
         put("backup_caption",
-                "Save profile names, proxy routes, theme and language "
+                "Save profile names, roles, order, pins, proxy routes, "
+                        + "theme, language and sort "
                         + "to a JSON file, or restore them from one. "
                         + "Login sessions, passwords and supporter codes "
                         + "are never included \u2014 imported profiles "
                         + "start logged out.",
-                "Simpan nama profil, rute proxy, tema dan bahasa ke "
+                "Simpan nama profil, peran, urutan, pin, rute proxy, "
+                        + "tema, bahasa dan sort ke "
                         + "file JSON, atau pulihkan dari file seperti itu. "
                         + "Sesi login, password dan kode supporter tidak "
                         + "pernah ikut \u2014 profil hasil impor mulai "
@@ -1098,8 +1116,8 @@ final class Strings {
                 "%1$d URL proxy tidak valid dibuang; profilnya tetap "
                         + "diimpor tanpa proxy.");
         put("backup_import_settings_applied",
-                "Theme/language from the file were applied.",
-                "Tema/bahasa dari file diterapkan.");
+                "Theme/language/profile sort from the file were applied.",
+                "Tema/bahasa/urutan profil dari file diterapkan.");
         put("backup_import_nothing",
                 "No profiles were added.",
                 "Tidak ada profil yang ditambahkan.");

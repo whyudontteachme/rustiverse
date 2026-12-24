@@ -167,6 +167,50 @@ struct Profile {
     /// Catatan tugas manual satu baris per profil.
     #[serde(default)]
     task_note: String,
+    /// Urutan manual persisten. -1 = profil lama/belum dinormalisasi;
+    /// urutan vektor profiles.json dipakai sebagai urutan awal stabil.
+    #[serde(default = "default_sort_order")]
+    sort_order: i64,
+    /// Profil disematkan: selalu grup atas, urutan manual tetap
+    /// berlaku di dalam grup pinned/unpinned masing-masing.
+    #[serde(default)]
+    pinned: bool,
+    /// Terakhir profil diaktifkan (epoch ms), untuk sort Terakhir
+    /// dipakai. 0 = belum pernah dibuka di versi ini.
+    #[serde(default)]
+    last_used_at_ms: u64,
+}
+
+fn default_sort_order() -> i64 {
+    -1
+}
+
+/// Normalisasi urutan manual tanpa mengubah urutan relatif yang
+/// sudah ada: nilai hilang/negatif/duplikat membuat seluruh daftar
+/// dinomori ulang mengikuti urutan vektor saat ini (urutan existing
+/// profil lama). Nilai valid unik dipertahankan apa adanya.
+fn normalize_profile_order(profiles: &mut [Profile]) {
+    let mut seen = std::collections::HashSet::new();
+    let valid = profiles
+        .iter()
+        .all(|p| p.sort_order >= 0 && seen.insert(p.sort_order));
+    if !valid {
+        for (index, profile) in profiles.iter_mut().enumerate() {
+            profile.sort_order = index as i64;
+        }
+    }
+}
+
+/// Urutan manual tampil: pinned dulu, lalu sort_order, lalu nama
+/// sebagai tie-break stabil untuk data edit tangan.
+fn manual_profile_order(profiles: &mut [Profile]) {
+    normalize_profile_order(profiles);
+    profiles.sort_by(|a, b| {
+        b.pinned
+            .cmp(&a.pinned)
+            .then(a.sort_order.cmp(&b.sort_order))
+            .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
 }
 
 /// Rapikan teks bebas peran/catatan: kontrol jadi spasi, spasi
@@ -262,6 +306,9 @@ impl std::fmt::Debug for Profile {
             .field("zoom", &self.zoom)
             .field("role", &self.role)
             .field("task_note", &self.task_note)
+            .field("sort_order", &self.sort_order)
+            .field("pinned", &self.pinned)
+            .field("last_used_at_ms", &self.last_used_at_ms)
             .finish()
     }
 }
@@ -293,6 +340,9 @@ struct ProfileView {
     zoom: f64,
     role: String,
     task_note: String,
+    sort_order: i64,
+    pinned: bool,
+    last_used_at_ms: u64,
     /// "active" | "idle" | "sleeping" (heuristik aktivitas,
     /// bukan status pekerjaan Muse di dalam).
     activity_status: String,
@@ -2133,10 +2183,13 @@ struct ProfileStore {
 impl ProfileStore {
     fn load(app_data: PathBuf) -> Self {
         let file = app_data.join("profiles.json");
-        let profiles = fs::read_to_string(&file)
+        let mut profiles = fs::read_to_string(&file)
             .ok()
             .and_then(|text| serde_json::from_str::<Vec<Profile>>(&text).ok())
             .unwrap_or_default();
+        // Profil lama tanpa sort_order mendapat urutan stabil dari
+        // urutan existing di profiles.json.
+        normalize_profile_order(&mut profiles);
         Self {
             profiles: Mutex::new(profiles),
             file,
@@ -2158,7 +2211,9 @@ impl ProfileStore {
     }
 
     fn snapshot(&self) -> Vec<Profile> {
-        self.profiles.lock().expect("kunci profil").clone()
+        let mut profiles = self.profiles.lock().expect("kunci profil").clone();
+        manual_profile_order(&mut profiles);
+        profiles
     }
 }
 
@@ -2346,6 +2401,9 @@ fn profile_view(app: &AppHandle, profile: &Profile, active_id: Option<&str>) -> 
         zoom: sanitize_zoom(profile.zoom),
         role: sanitize_profile_text(&profile.role, ROLE_MAX_CHARS),
         task_note: sanitize_profile_text(&profile.task_note, TASK_NOTE_MAX_CHARS),
+        sort_order: profile.sort_order,
+        pinned: profile.pinned,
+        last_used_at_ms: profile.last_used_at_ms,
         activity_status: activity_status(
             sleeping,
             loaded,
@@ -3233,6 +3291,15 @@ fn activate_profile(
         }
     }
     emit_tabs_state(app);
+    // Cap terakhir dipakai untuk sort Terakhir dipakai. Best-effort:
+    // gagal tulis tidak boleh menggagalkan pindah profil/sesi.
+    {
+        let mut profiles = store.profiles.lock().expect("kunci profil");
+        if let Some(stored) = profiles.iter_mut().find(|p| p.id == profile.id) {
+            stored.last_used_at_ms = now;
+            let _ = store.save(&profiles);
+        }
+    }
     let _ = window.set_title(&format!("{} — Rustiverse", profile.name));
     // Fokus jendela hanya bila belum fokus (deep link dari luar);
     // switch biasa tidak perlu fokus ganda setelah fokus webview.
@@ -3543,6 +3610,8 @@ fn add_profile(
     if rustiverse_core::is_duplicate_name(profiles.iter().map(|p| p.name.as_str()), &name) {
         return Err(err_code_detail("profile_exists", &name));
     }
+    normalize_profile_order(&mut profiles);
+    let next_order = profiles.iter().map(|p| p.sort_order).max().unwrap_or(-1) + 1;
     let profile = Profile {
         id: rustiverse_core::make_profile_id(now_ms(), random_u64()),
         name,
@@ -3553,6 +3622,9 @@ fn add_profile(
         zoom: default_zoom(),
         role: String::new(),
         task_note: String::new(),
+        sort_order: next_order,
+        pinned: false,
+        last_used_at_ms: 0,
     };
     profiles.push(profile.clone());
     store.save(&profiles)?;
@@ -3566,6 +3638,10 @@ fn add_profile(
 /// data_directory (Linux), webview yang hidup, dan sesi loginnya tidak
 /// berubah sama sekali. Validasi sama seperti add_profile, kecuali nama
 /// yang sama dengan profil ini sendiri bukan duplikat.
+// Parameter command Tauri memang datar dari frontend (id/nama/peran/
+// catatan/pin/order opsional untuk edit + impor); struct argumen akan
+// mengubah kontrak IPC tanpa manfaat.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 fn rename_profile(
     app: AppHandle,
@@ -3574,6 +3650,8 @@ fn rename_profile(
     name: String,
     role: Option<String>,
     task_note: Option<String>,
+    pinned: Option<bool>,
+    sort_order: Option<i64>,
 ) -> Result<ProfileView, String> {
     let name = rustiverse_core::normalize_profile_name(&name).map_err(profile_name_error)?;
     let renamed = {
@@ -3597,6 +3675,14 @@ fn rename_profile(
         if let Some(task_note) = &task_note {
             profile.task_note = sanitize_profile_text(task_note, TASK_NOTE_MAX_CHARS);
         }
+        if let Some(pinned) = pinned {
+            profile.pinned = pinned;
+        }
+        if let Some(sort_order) = sort_order {
+            // Dipakai impor lintas platform: profil baru ditaruh
+            // setelah profil existing, relatif terhadap sesama impor.
+            profile.sort_order = sort_order.clamp(0, 100_000);
+        }
         let renamed = profile.clone();
         store.save(&profiles)?;
         renamed
@@ -3610,6 +3696,60 @@ fn rename_profile(
     }
     notify_profiles_changed(&app);
     Ok(profile_view(&app, &renamed, active_id(&app).as_deref()))
+}
+
+#[tauri::command]
+fn set_profile_pinned(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    id: String,
+    pinned: bool,
+) -> Result<ProfileView, String> {
+    let updated = {
+        let mut profiles = store.profiles.lock().expect("kunci profil");
+        normalize_profile_order(&mut profiles);
+        let Some(profile) = profiles.iter_mut().find(|p| p.id == id) else {
+            return Err(err_code("profile_not_found"));
+        };
+        profile.pinned = pinned;
+        let updated = profile.clone();
+        store.save(&profiles)?;
+        updated
+    };
+    notify_profiles_changed(&app);
+    Ok(profile_view(&app, &updated, active_id(&app).as_deref()))
+}
+
+/// Simpan urutan manual hasil drag. Frontend mengirim seluruh id
+/// dalam urutan tampil manual (pinned dulu); drag UI hanya boleh
+/// memindah di dalam grup pinned/unpinned yang sama. Validasi set
+/// persis sama supaya drag basi tidak menghilangkan profil.
+#[tauri::command]
+fn reorder_profiles(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    {
+        let mut profiles = store.profiles.lock().expect("kunci profil");
+        if ids.len() != profiles.len() {
+            return Err(err_code("profile_order_invalid"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        if ids.iter().any(|id| !seen.insert(id.as_str()))
+            || profiles.iter().any(|p| !seen.contains(p.id.as_str()))
+        {
+            return Err(err_code("profile_order_invalid"));
+        }
+        for (index, id) in ids.iter().enumerate() {
+            if let Some(profile) = profiles.iter_mut().find(|p| &p.id == id) {
+                profile.sort_order = index as i64;
+            }
+        }
+        store.save(&profiles)?;
+    }
+    notify_profiles_changed(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -4303,6 +4443,56 @@ struct ExportResult {
     redacted_count: usize,
 }
 
+/// Bangun dokumen ekspor schema 1 aditif yang sama persis dengan
+/// Android: field order/pinned/sort_mode opsional untuk versi lama,
+/// file lama tanpa field itu tetap bisa diimpor versi ini. Sesi,
+/// cookie, password, kredensial proxy, dan kode supporter tidak
+/// pernah masuk dokumen.
+fn build_export_document(
+    profiles: &[Profile],
+    theme: &str,
+    language: &str,
+    sort_mode: &str,
+    exported_at: &str,
+) -> (serde_json::Value, usize) {
+    let mut redacted_count = 0_usize;
+    let exported: Vec<serde_json::Value> = profiles
+        .iter()
+        .enumerate()
+        .map(|(index, profile)| {
+            let (proxy_url, redacted) = proxy_export(&profile.proxy_url);
+            if redacted {
+                redacted_count += 1;
+            }
+            serde_json::json!({
+                "name": profile.name,
+                "role": sanitize_profile_text(&profile.role, ROLE_MAX_CHARS),
+                "task_note": sanitize_profile_text(
+                    &profile.task_note, TASK_NOTE_MAX_CHARS),
+                "label": profile.proxy_label,
+                "country": profile.proxy_country,
+                "proxy_url": proxy_url,
+                "sort_order": index,
+                "pinned": profile.pinned,
+            })
+        })
+        .collect();
+    (
+        serde_json::json!({
+            "app": "rustiverse",
+            "schema_version": 1,
+            "exported_at": exported_at,
+            "settings": {
+                "theme": theme,
+                "language": language,
+                "sort_mode": sort_mode,
+            },
+            "profiles": exported,
+        }),
+        redacted_count,
+    )
+}
+
 /// Ekspor profil + pengaturan ke file JSON di folder Downloads:
 /// `{app, schema_version, exported_at, settings:{theme, language},
 /// profiles:[{name, label, country, proxy_url}]}`. Proxy diekspor
@@ -4318,6 +4508,7 @@ fn export_profiles(
     store: State<'_, ProfileStore>,
     theme: String,
     language: String,
+    sort_mode: Option<String>,
     exported_at: String,
 ) -> Result<ExportResult, String> {
     // Pengaturan dari frontend divalidasi allowlist; nilai asing
@@ -4331,6 +4522,10 @@ fn export_profiles(
         "pine".to_string()
     };
     let language = if language == "id" { "id" } else { "en" }.to_string();
+    let sort_mode = match sort_mode.as_deref() {
+        Some(mode @ ("manual" | "name" | "role" | "status" | "recent")) => mode.to_string(),
+        _ => "manual".to_string(),
+    };
     let exported_at = exported_at.trim();
     if exported_at.is_empty()
         || exported_at.chars().count() > 64
@@ -4338,33 +4533,11 @@ fn export_profiles(
     {
         return Err(err_code("export_invalid"));
     }
+    // snapshot() sudah urutan manual tampil (pinned dulu); nomor
+    // ulang sort_order 0..n supaya file portabel dan stabil.
     let profiles = store.snapshot();
-    let mut redacted_count = 0_usize;
-    let exported: Vec<serde_json::Value> = profiles
-        .iter()
-        .map(|profile| {
-            let (proxy_url, redacted) = proxy_export(&profile.proxy_url);
-            if redacted {
-                redacted_count += 1;
-            }
-            serde_json::json!({
-                "name": profile.name,
-                "role": sanitize_profile_text(&profile.role, ROLE_MAX_CHARS),
-                "task_note": sanitize_profile_text(
-                    &profile.task_note, TASK_NOTE_MAX_CHARS),
-                "label": profile.proxy_label,
-                "country": profile.proxy_country,
-                "proxy_url": proxy_url,
-            })
-        })
-        .collect();
-    let document = serde_json::json!({
-        "app": "rustiverse",
-        "schema_version": 1,
-        "exported_at": exported_at,
-        "settings": { "theme": theme, "language": language },
-        "profiles": exported,
-    });
+    let (document, redacted_count) =
+        build_export_document(&profiles, &theme, &language, &sort_mode, exported_at);
     let text =
         serde_json::to_string_pretty(&document).map_err(|e| err_code_detail("export_write", e))?;
     let dir = app
@@ -4608,6 +4781,8 @@ pub fn run() {
             list_profiles,
             add_profile,
             rename_profile,
+            set_profile_pinned,
+            reorder_profiles,
             open_profile,
             update_profile_route,
             open_profile_popup_url,
@@ -5664,6 +5839,57 @@ mod tests {
             serde_json::from_str(r#"{"id":"a","name":"Atlas","created_at_ms":1}"#).unwrap();
         assert_eq!(old.role, "");
         assert_eq!(old.task_note, "");
+        assert_eq!(old.sort_order, -1);
+        assert!(!old.pinned);
+        assert_eq!(old.last_used_at_ms, 0);
+    }
+
+    #[test]
+    fn manual_order_pins_first_and_old_profiles_keep_existing_order() {
+        let mut profiles: Vec<Profile> = serde_json::from_str(
+            r#"[{"id":"a","name":"Alpha","created_at_ms":1},{"id":"b","name":"Beta","created_at_ms":2,"pinned":true},{"id":"c","name":"Citra","created_at_ms":3}]"#,
+        )
+        .unwrap();
+        manual_profile_order(&mut profiles);
+        assert_eq!(
+            profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            vec!["b", "a", "c"]
+        );
+        // Urutan manual eksplisit di dalam grup dihormati.
+        profiles[1].sort_order = 9;
+        profiles[2].sort_order = 2;
+        manual_profile_order(&mut profiles);
+        assert_eq!(profiles[1].id, "c");
+        assert_eq!(profiles[2].id, "a");
+    }
+
+    #[test]
+    fn export_document_is_cross_platform_and_secret_free() {
+        let mut profiles: Vec<Profile> = serde_json::from_str(
+            r#"[{"id":"a","name":"Alpha","created_at_ms":1,"role":"Manager","task_note":"Review","proxy_url":"socks5://user:secret@proxy.example:1080","proxy_label":"VPN SG","proxy_country":"SG","sort_order":7,"pinned":true}]"#,
+        )
+        .unwrap();
+        manual_profile_order(&mut profiles);
+        let (doc, redacted) = build_export_document(
+            &profiles,
+            "mono-ink",
+            "id",
+            "manual",
+            "2026-12-24T00:00:00Z",
+        );
+        assert_eq!(redacted, 1);
+        assert_eq!(doc["schema_version"], 1);
+        assert_eq!(doc["settings"]["sort_mode"], "manual");
+        assert_eq!(doc["profiles"][0]["sort_order"], 0);
+        assert_eq!(doc["profiles"][0]["pinned"], true);
+        assert_eq!(
+            doc["profiles"][0]["proxy_url"],
+            "socks5://proxy.example:1080"
+        );
+        let text = doc.to_string();
+        assert!(!text.contains("secret"));
+        assert!(!text.contains("supporter"));
+        assert!(!text.contains("cookie"));
     }
 
     #[test]

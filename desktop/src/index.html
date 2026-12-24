@@ -53,6 +53,16 @@
                placeholder="Search profile or tag" aria-label="Search profile or tag"
                data-i18n-placeholder="searchProfilePlaceholder" data-i18n-aria="searchProfilePlaceholder">
       </label>
+      <label class="profile-sort">
+        <span data-i18n="sortLabel">Sort</span>
+        <select id="profile-sort" aria-label="Sort" data-i18n-aria="sortLabel">
+          <option value="manual" data-i18n="sortManual">Manual</option>
+          <option value="name" data-i18n="sortName">Name A–Z</option>
+          <option value="role" data-i18n="sortRole">Role</option>
+          <option value="status" data-i18n="sortStatus">Status</option>
+          <option value="recent" data-i18n="sortRecent">Recently used</option>
+        </select>
+      </label>
     </div>
     <nav id="profiles" aria-live="polite" aria-label="Account profile list" data-i18n-aria="profileListAria"></nav>
 
@@ -413,6 +423,10 @@
     <label class="mono dialog-field-label" for="rename-task" data-i18n="profileTaskLabel">Task note (optional)</label>
     <input id="rename-task" class="dialog-input" type="text" maxlength="120"
            autocomplete="off" data-i18n-placeholder="profileTaskPlaceholder" placeholder="e.g. Reviewing the release checklist">
+    <label class="rename-pin">
+      <input id="rename-pinned" type="checkbox">
+      <span data-i18n="pinnedProfile">Pinned</span>
+    </label>
     <p id="rename-error" class="error rename-error" role="alert" hidden></p>
     <div class="dialog-actions">
       <button id="rename-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>

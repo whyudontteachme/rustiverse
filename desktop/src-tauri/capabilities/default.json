@@ -10,6 +10,8 @@
     "allow-list-profiles",
     "allow-add-profile",
     "allow-rename-profile",
+    "allow-reorder-profiles",
+    "allow-set-profile-pinned",
     "allow-open-profile",
     "allow-update-profile-route",
     "allow-open-profile-popup-url",

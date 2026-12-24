@@ -19,6 +19,13 @@ separate profiles for you to sign in to.
 
 ## What's new in v1.2.1
 
+- **Sidebar profile clicks work.** Pressing a profile row used to
+  start the drag machinery on the whole row, and WebView2
+  retargeted the click away from the open-profile button, so
+  profiles would not open from the sidebar. Dragging now starts
+  only from the ⠿ handle, and clicking a profile row or Team card
+  opens it explicitly. (This build replaces the first v1.2.1
+  upload from the same day, with the same version numbers.)
 - **Drag reorder actually works on Windows.** v1.2.0 used HTML5
   drag-and-drop, which the Tauri/WebView2 shell intercepts before
   the page ever sees it, so profiles could not be dragged in the
@@ -651,7 +658,11 @@ bukan jaminan update selamanya; sebagai gantinya versi yang kamu punya
 tidak akan dimatikan dari jauh. Source code-nya berlisensi **MIT**
 (lihat [LICENSE](LICENSE)).
 
-Baru di v1.2.1: **drag urutan profil beneran jalan di Windows**
+Baru di v1.2.1: **klik profil di sidebar jalan** (drag sekarang
+hanya dari pegangan ⠿, klik baris/kartu Tim membuka profil secara
+eksplisit; build ini menggantikan unggahan pertama v1.2.1 di hari
+yang sama dengan nomor versi yang sama persis), **drag
+urutan profil beneran jalan di Windows**
 (dulu dicegat WebView2) dan **sidebar desktop lebih bersih** —
 tiap baris profil tinggal avatar, nama, peran · rute, dan satu
 menu ⋯ berisi Sematkan, Naik/Turun, Rute, Edit, Hapus; sort jadi

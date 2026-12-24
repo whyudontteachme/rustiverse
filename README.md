@@ -10,12 +10,48 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.1.0 (versionCode 27), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.1.0, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.2.0 (versionCode 28), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.2.0, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.2.0
+
+- **Profile order, pin, and sort.** Drag profiles into your own
+  order in the desktop sidebar and Team cards (pin and up/down
+  controls on Android), pin the important ones so they always
+  stay on top, or sort by name, role, status, or last used.
+  Manual order is the default and is never overwritten by the
+  other sort modes. The same order shows in the sidebar, Team
+  cards, the Ctrl+K account switcher, and Android, and order
+  plus pins travel through export/import. Long profile names
+  and emails now truncate cleanly on Team cards.
+- **Rustiverse Mail menu.** A Mail menu on desktop and Android
+  opens [Rustiverse Mail](https://mail.rustiverse.my.id), the
+  persistent mailbox @rustiverse.my.id (Free: 3 addresses,
+  invite via Telegram, Plus/Pro without ads), in its own
+  session that never touches your Muse profiles or their
+  proxies.
+- **Encrypted move export (.rvsx).** The normal profiles-only
+  export stays the default and still carries no sessions,
+  passwords, proxy credentials, or supporter codes, and the
+  same file imports across PC and Android. The new optional
+  "Move to another device" export encrypts the file with a
+  passphrase (PBKDF2-HMAC-SHA256 600,000 iterations +
+  AES-256-GCM) and can include session cookies for
+  muse.ai/auth.meta.com only, off by default. This is
+  **best-effort**: the server may reject or rotate a moved
+  session, in which case the profiles still import and you
+  simply sign in again. **Treat the .rvsx file plus its
+  passphrase like the password to every account inside it** —
+  anyone holding both can enter those accounts without an
+  email code. Never send it through chat or email, and delete
+  it after importing. Test with one profile first.
+- **macOS build follows later** if it does not make this release
+  (GitHub's macOS runners often cancel the job in the queue);
+  Windows, Linux, and Android are complete.
 
 ## What's new in v1.1.0
 

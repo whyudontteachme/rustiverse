@@ -2947,7 +2947,7 @@ const UPDATE_DISMISSED_KEY = "rustiverse.updateDismissedTag";
 const UPDATE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // Cadangan bila getVersion Tauri tidak tersedia; samakan dengan
 // version di tauri.conf.json / Cargo.toml / package.json.
-const APP_VERSION_FALLBACK = "1.1.0";
+const APP_VERSION_FALLBACK = "1.2.0";
 let updateInfo = null; // { version, url } rilis lebih baru yang tampil
 
 function pickUpdateAssetUrl(assets) {

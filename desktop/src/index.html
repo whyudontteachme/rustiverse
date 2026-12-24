@@ -10,7 +10,7 @@
 <div class="shell">
   <aside class="sidebar">
     <header class="brand">
-      <svg class="logo" width="38" height="38" viewBox="0 0 108 108" aria-hidden="true">
+      <svg class="logo" width="32" height="32" viewBox="0 0 108 108" aria-hidden="true">
         <circle class="logo-c1" cx="38" cy="42" r="17" fill="none" stroke-width="7"/>
         <circle class="logo-c2" cx="70" cy="42" r="17" fill="none" stroke-width="7"/>
         <circle class="logo-c3" cx="54" cy="68" r="18" fill="none" stroke-width="7"/>
@@ -25,24 +25,21 @@
     <p class="mono section-label">Menu</p>
     <button id="menu-skill" class="menu-item" aria-current="false">
       <span class="menu-icon" aria-hidden="true">
-        <svg class="logo" width="22" height="22" viewBox="0 0 108 108">
+        <svg class="logo" width="20" height="20" viewBox="0 0 108 108">
           <circle class="logo-c1" cx="38" cy="42" r="17" fill="none" stroke-width="9"/>
           <circle class="logo-c2" cx="70" cy="42" r="17" fill="none" stroke-width="9"/>
           <circle class="logo-c3" cx="54" cy="68" r="18" fill="none" stroke-width="9"/>
         </svg>
       </span>
       <span class="row-body"><span class="pname">Skill</span></span>
-      <span class="menu-hint" data-i18n="menuCatalogHint">catalog</span>
     </button>
     <button id="menu-community" class="menu-item" aria-current="false">
       <span class="menu-icon" aria-hidden="true">💬</span>
       <span class="row-body"><span class="pname" data-i18n="communityMenu">Community</span></span>
-      <span class="menu-hint" data-i18n="menuCommunityHint">discussions</span>
     </button>
     <button id="menu-team" class="menu-item" aria-current="false">
       <span class="menu-icon" aria-hidden="true">👥</span>
       <span class="row-body"><span class="pname" data-i18n="teamMenu">Team</span></span>
-      <span class="menu-hint" data-i18n="menuTeamHint">profiles</span>
     </button>
     <button id="menu-mail" class="menu-item" aria-current="false">
       <span class="menu-icon" aria-hidden="true">✉</span>
@@ -58,16 +55,23 @@
                placeholder="Search profile or tag" aria-label="Search profile or tag"
                data-i18n-placeholder="searchProfilePlaceholder" data-i18n-aria="searchProfilePlaceholder">
       </label>
-      <label class="profile-sort">
-        <span data-i18n="sortLabel">Sort</span>
-        <select id="profile-sort" aria-label="Sort" data-i18n-aria="sortLabel">
-          <option value="manual" data-i18n="sortManual">Manual</option>
-          <option value="name" data-i18n="sortName">Name A–Z</option>
-          <option value="role" data-i18n="sortRole">Role</option>
-          <option value="status" data-i18n="sortStatus">Status</option>
-          <option value="recent" data-i18n="sortRecent">Recently used</option>
-        </select>
-      </label>
+      <button id="profile-sort-btn" class="profile-sort-btn" type="button"
+              aria-haspopup="menu" aria-expanded="false"
+              aria-controls="profile-sort-menu" title="Sort: Manual"
+              aria-label="Sort: Manual">⇅</button>
+      <div id="profile-sort-menu" class="profile-sort-menu" role="menu"
+           aria-label="Sort" data-i18n-aria="sortLabel" hidden>
+        <button type="button" role="menuitemradio" data-sort-mode="manual"
+                aria-checked="true"><span class="sort-check" aria-hidden="true">✓</span><span data-i18n="sortManual">Manual</span></button>
+        <button type="button" role="menuitemradio" data-sort-mode="name"
+                aria-checked="false"><span class="sort-check" aria-hidden="true">✓</span><span data-i18n="sortName">Name A–Z</span></button>
+        <button type="button" role="menuitemradio" data-sort-mode="role"
+                aria-checked="false"><span class="sort-check" aria-hidden="true">✓</span><span data-i18n="sortRole">Role</span></button>
+        <button type="button" role="menuitemradio" data-sort-mode="status"
+                aria-checked="false"><span class="sort-check" aria-hidden="true">✓</span><span data-i18n="sortStatus">Status</span></button>
+        <button type="button" role="menuitemradio" data-sort-mode="recent"
+                aria-checked="false"><span class="sort-check" aria-hidden="true">✓</span><span data-i18n="sortRecent">Recently used</span></button>
+      </div>
     </div>
     <nav id="profiles" aria-live="polite" aria-label="Account profile list" data-i18n-aria="profileListAria"></nav>
 
@@ -97,12 +101,13 @@
       </div>
     </div>
 
-    <div class="supporter-row">
+    <div class="sidebar-foot">
       <span id="supporter-badge" class="supporter-badge" hidden></span>
-      <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
       <button id="settings-open" class="settings-open" type="button"
               aria-expanded="false" aria-controls="settings-panel"
-              data-i18n="settingsOpen">⚙ Settings</button>
+              title="Settings" aria-label="Settings"
+              data-i18n-title="settingsTitle" data-i18n-aria="settingsTitle">⚙</button>
+      <span class="badge">desktop v1.2.0</span>
     </div>
     <!-- Panel Settings melayang (default sembunyi): Export/Import,
          Memory Saver, tema, bahasa, catatan login security pindah ke
@@ -181,19 +186,15 @@
         <button data-lang-choice="id" class="lang-btn" type="button" title="Bahasa Indonesia" aria-pressed="false">ID</button>
       </div>
       </div>
+    <div class="settings-support">
+      <button id="supporter-open" class="supporter-open" type="button">♥ Support Rustiverse</button>
+    </div>
     <p class="note" data-i18n-html="securityNoteHtml"><span class="mono">Login security</span> — no
     password form of our own; you only log in on the official muse.ai,
     and each profile's session stays separate on this computer.</p>
     </section>
-    <div class="sidebar-foot">
-      <div class="lang-toggle" role="group" aria-label="Language" data-i18n-aria="languageLabel">
-        <span class="mono lang-label" data-i18n="languageLabel">Language</span>
-        <button id="lang-en" data-lang-choice="en" class="lang-btn" type="button" title="English" aria-pressed="true">EN</button>
-        <button id="lang-id" data-lang-choice="id" class="lang-btn" type="button" title="Bahasa Indonesia" aria-pressed="false">ID</button>
-      </div>
-      <span class="badge">desktop v1.2.0</span>
-    </div>
   </aside>
+  <div id="profile-menu" class="profile-menu" role="menu" hidden></div>
 
   <section class="content">
     <div class="toolbar">

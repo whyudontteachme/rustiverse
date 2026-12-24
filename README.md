@@ -10,12 +10,34 @@ separate profiles for you to sign in to.
 
 - App name: **Rustiverse**
 - Tagline: **Rust Muse Multiverse**
-- Android package: `app.rustiverse`, version 1.2.0 (versionCode 28), minimum Android 8.0 (API 26)
-- Desktop: Tauri v2, version 1.2.0, identifier `app.rustiverse.desktop`
+- Android package: `app.rustiverse`, version 1.2.1 (versionCode 29), minimum Android 8.0 (API 26)
+- Desktop: Tauri v2, version 1.2.1, identifier `app.rustiverse.desktop`
   (Windows, macOS 14+, Linux)
 - Website: https://whyudontteachme.github.io/rustiverse/
 - Repo: https://github.com/whyudontteachme/rustiverse
 - Download the APK: https://github.com/whyudontteachme/rustiverse/releases/latest/download/rustiverse.apk
+
+## What's new in v1.2.1
+
+- **Drag reorder actually works on Windows.** v1.2.0 used HTML5
+  drag-and-drop, which the Tauri/WebView2 shell intercepts before
+  the page ever sees it, so profiles could not be dragged in the
+  sidebar or Team cards. Reordering now uses pointer events with
+  a visible drop indicator, works up and down in both places,
+  and Move up / Move down in each profile's ⋯ menu (and the edit
+  dialog) is the no-drag fallback.
+- **Cleaner desktop sidebar.** Each profile row is now just the
+  avatar with its status dot, name, role · route, and one ⋯
+  menu holding Pin, Move up/down, Route, Edit, and Delete —
+  no more row of five icons. The drag handle stays faint until
+  you hover the row, sort is a small ⇅ button beside search
+  instead of its own dropdown row, the menu above is compact,
+  and the footer is one line (tier badge, Settings gear,
+  version). Language and Support moved into the Settings panel.
+  More profiles fit on screen at once.
+- **macOS build follows later** if it does not make this release
+  (GitHub's macOS runners often cancel the job in the queue);
+  Windows, Linux, and Android are complete.
 
 ## What's new in v1.2.0
 
@@ -628,6 +650,14 @@ kode diverifikasi lokal di perangkatmu. Donasi mendukung pengembangan,
 bukan jaminan update selamanya; sebagai gantinya versi yang kamu punya
 tidak akan dimatikan dari jauh. Source code-nya berlisensi **MIT**
 (lihat [LICENSE](LICENSE)).
+
+Baru di v1.2.1: **drag urutan profil beneran jalan di Windows**
+(dulu dicegat WebView2) dan **sidebar desktop lebih bersih** —
+tiap baris profil tinggal avatar, nama, peran · rute, dan satu
+menu ⋯ berisi Sematkan, Naik/Turun, Rute, Edit, Hapus; sort jadi
+tombol ⇅ kecil di samping pencarian, footer satu baris, bahasa
+dan Dukung pindah ke panel Pengaturan. Build macOS menyusul bila
+tidak ikut rilis ini.
 
 Baru: **Rustiverse Mail** — mailbox persisten **@rustiverse.my.id**
 yang bisa dimasuki lagi kapan pun dengan alamat yang sama, dari menu

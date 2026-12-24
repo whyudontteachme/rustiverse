@@ -1886,10 +1886,15 @@ function pinButton(profile, className) {
 // HTML5 drag-and-drop tidak sampai ke halaman di Tauri/WebView2:
 // drag native dicegat webview (dragDropEnabled bawaan), jadi
 // dragstart/drop lama tidak pernah jalan di Windows pengguna.
-// Pointer events selalu sampai. Drag dimulai dari handle ⠿ yang
-// besar atau badan baris/kartu, threshold 6px supaya klik biasa
-// tetap membuka profil, ghost mengikuti pointer, garis indikator
+// Pointer events selalu sampai. Drag HANYA dimulai dari handle ⠿,
+// threshold 6px, ghost mengikuti pointer, garis indikator
 // menunjukkan posisi sisip, tepi daftar/grid auto-scroll.
+// Badan baris/kartu tidak ikut drag sama sekali: pointerdown di
+// sana dulu memasang setPointerCapture ke div baris induk, dan di
+// WebView2 klik sesudahnya ter-retarget ke div itu sehingga tidak
+// pernah sampai ke tombol buka profil (bug v1.2.1: klik sidebar
+// diam, harus lewat Tim). Klik badan sekarang membuka profil
+// eksplisit di pointerup (attachExplicitProfileOpen).
 // Aturan pin: reorder hanya di dalam grup pinned/unpinned.
 // Drag lintas grup tidak diam gagal: posisi sisip dijepit ke
 // batas grup, indikator memerah, dan alasannya ditampilkan.
@@ -2067,18 +2072,14 @@ function attachProfileDrag(el, profile, handle, options = {}) {
   });
   handle.addEventListener("contextmenu", (event) => event.preventDefault());
 
-  el.addEventListener("pointerdown", (event) => {
+  // Drag hanya dari handle. Badan baris/kartu murni klik buka
+  // profil dan tidak pernah memasang pointer capture.
+  handle.addEventListener("pointerdown", (event) => {
     if (!enabled) return;
     if (profileDrag && !profileDrag.el.isConnected) profileDrag = null;
     if (profileDrag) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    // Tombol aksi (pin/route/edit/hapus) tidak ikut drag; handle
-    // dan badan baris/kartu boleh. row-main adalah tombol buka
-    // profil, jadi dikecualikan dari larangan tombol.
-    const interactive = event.target.closest(
-      "button, input, select, textarea, a, [data-no-drag]");
-    if (interactive && interactive !== handle
-        && !interactive.classList.contains("row-main")) return;
+    event.stopPropagation();
     const rect = el.getBoundingClientRect();
     const state = {
       profile, el, handle, layout,
@@ -2093,7 +2094,7 @@ function attachProfileDrag(el, profile, handle, options = {}) {
       insertion: null, raf: 0,
     };
     profileDrag = state;
-    try { el.setPointerCapture(event.pointerId); } catch { /* abaikan */ }
+    try { handle.setPointerCapture(event.pointerId); } catch { /* abaikan */ }
 
     const cleanup = () => {
       if (state.done) return;
@@ -2104,10 +2105,10 @@ function attachProfileDrag(el, profile, handle, options = {}) {
       state.statusEl?.remove();
       el.classList.remove("dragging-source");
       document.body.classList.remove("profile-dragging");
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onCancel);
-      el.removeEventListener("lostpointercapture", onCancel);
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onCancel);
+      handle.removeEventListener("lostpointercapture", onCancel);
       document.removeEventListener("keydown", onKey, true);
       if (profileDrag === state) profileDrag = null;
       if (profileRenderDeferred) {
@@ -2227,10 +2228,10 @@ function attachProfileDrag(el, profile, handle, options = {}) {
       suppressProfileClick = { id: profile.id, until: Date.now() + 350 };
       cleanup();
     };
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-    el.addEventListener("pointercancel", onCancel);
-    el.addEventListener("lostpointercapture", onCancel);
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onCancel);
+    handle.addEventListener("lostpointercapture", onCancel);
     document.addEventListener("keydown", onKey, true);
   });
 }
@@ -2239,6 +2240,59 @@ function profileClickSuppressed(profile) {
   return Boolean(suppressProfileClick
     && suppressProfileClick.id === profile.id
     && Date.now() < suppressProfileClick.until);
+}
+
+// Buka profil eksplisit dari klik badan baris sidebar / kartu Tim.
+// Tidak bergantung klik native sesudah pointer capture (yang di
+// WebView2 bisa ter-retarget/ditelan): pointerup primer yang nyaris
+// tidak bergerak langsung membuka, klik native sesudahnya didedupe
+// supaya open_profile terpanggil tepat sekali. Klik keyboard
+// (Enter/Space pada tombol baris, tanpa pointer) tetap lewat jalur
+// click. Tombol di dalam kartu (handle/pin) tidak membuka.
+let lastExplicitProfileOpen = { id: null, source: null, at: 0 };
+
+async function openProfileExplicit(profile, source, { skipIfActive = false } = {}) {
+  if (profileClickSuppressed(profile)) return;
+  const now = Date.now();
+  if (lastExplicitProfileOpen.id === profile.id
+      && lastExplicitProfileOpen.source === source
+      && now - lastExplicitProfileOpen.at < 600) return;
+  lastExplicitProfileOpen = { id: profile.id, source, at: now };
+  // Error lama selalu dibersihkan dulu — termasuk klik profil yang
+  // sudah aktif (dulu early-return membuat kotak error menempel).
+  showError(null);
+  if (skipIfActive && profile.active && !skillMode) return;
+  try {
+    await invoke("open_profile", { id: profile.id });
+  } catch (e) {
+    showError(() => backendErrorText(e), profile.id);
+  }
+  refresh();
+}
+
+function attachExplicitProfileOpen(el, profile, source, options = {}) {
+  let down = null;
+  el.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (event.target.closest("button") && event.target.closest("button") !== el) {
+      down = null;
+      return;
+    }
+    down = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  el.addEventListener("pointerup", (event) => {
+    if (!down || event.pointerId !== down.id) return;
+    const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
+    down = null;
+    if (moved >= 8) return; // gerakan, bukan klik
+    if (event.target.closest("button") && event.target.closest("button") !== el) return;
+    openProfileExplicit(profile, source, options);
+  });
+  el.addEventListener("pointercancel", () => { down = null; });
+  el.addEventListener("click", (event) => {
+    if (event.target.closest("button") && event.target.closest("button") !== el) return;
+    openProfileExplicit(profile, source, options);
+  });
 }
 
 function visibleProfiles() {
@@ -2545,22 +2599,11 @@ function row(profile) {
   }
   body.append(subLine);
   main.append(avatarWrap, body);
-  main.addEventListener("click", async () => {
-    if (profileClickSuppressed(profile)) return;
-    // Error lama selalu dibersihkan dulu — termasuk klik profil yang
-    // sudah aktif (dulu early-return membuat kotak error menempel).
-    showError(null);
-    if (profile.active && !skillMode) return;
-    try {
-      // Profil aktif diklik dari halaman Skill = kembali ke profil itu
-      // (webview yang sama, tanpa reload; dibuat bila belum ada, mis.
-      // fallback setelah profil aktif dihapus dari halaman Skill).
-      await invoke("open_profile", { id: profile.id });
-    } catch (e) {
-      showError(() => backendErrorText(e), profile.id);
-    }
-    refresh();
-  });
+  // Klik badan baris membuka profil eksplisit (pointerup + click
+  // dedupe). Profil aktif diklik dari halaman lokal = kembali ke
+  // profil itu (webview sama, tanpa reload); profil tidur dibangunkan
+  // Rust lewat open_profile yang sama.
+  attachExplicitProfileOpen(main, profile, "sidebar", { skipIfActive: true });
 
   const dragHandle = document.createElement("button");
   dragHandle.type = "button";
@@ -2693,22 +2736,14 @@ function teamCard(profile) {
   foot.append(route, open);
 
   card.append(head, name, ...details, foot);
-  const openCard = async (event) => {
-    if (profileClickSuppressed(profile)) return;
-    if (event?.target?.closest?.("button")) return;
-    showError(null);
-    try {
-      await invoke("open_profile", { id: profile.id });
-    } catch (e) {
-      showError(() => backendErrorText(e), profile.id);
-    }
-    refresh();
-  };
-  card.addEventListener("click", openCard);
+  // Klik badan kartu membuka profil eksplisit; tombol handle/pin di
+  // dalam kartu tidak membuka (dicek di attachExplicitProfileOpen).
+  attachExplicitProfileOpen(card, profile, "team");
   card.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
+      if (event.target.closest("button")) return;
       event.preventDefault();
-      openCard();
+      openProfileExplicit(profile, "team");
     }
   });
   return card;

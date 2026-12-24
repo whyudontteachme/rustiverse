@@ -1554,9 +1554,9 @@ html:not([data-theme="pine"]) .avatar.av5 { background: var(--av5); }
 .profile-drag-handle:active { cursor:grabbing; }
 .profile-drag-handle.drag-disabled { opacity:.35; cursor:pointer; }
 .row-drag {
-  width:1.35rem; align-self:stretch; min-height:2.75rem;
+  width:1.5rem; align-self:stretch; min-height:2.75rem;
   color:var(--sidebar-muted); font-size:1.05rem;
-  opacity:.16; transition:opacity .12s ease;
+  opacity:.32; transition:opacity .12s ease;
 }
 .row:hover .row-drag, .row:focus-within .row-drag { opacity:.55; }
 .row .row-drag:hover, .row .row-drag:focus-visible { opacity:1; }

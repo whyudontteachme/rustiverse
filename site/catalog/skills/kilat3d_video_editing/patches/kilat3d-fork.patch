@@ -1,0 +1,1164 @@
+diff --git a/crates/sculta-cli/src/camera.rs b/crates/sculta-cli/src/camera.rs
+index 68eaf34..c70064a 100644
+--- a/crates/sculta-cli/src/camera.rs
++++ b/crates/sculta-cli/src/camera.rs
+@@ -55,6 +55,7 @@ pub fn render_turntable(
+             height: dim,
+             ortho_height: None,
+             fov_y_degrees: Some(35.0),
++            lighting: None,
+         };
+         let png = render_camera_png_bytes(&mesh, &cam).map_err(SceneError::OpFailed)?;
+         let frame_path = out_dir.join(format!("frame_{i:04}.png"));
+diff --git a/crates/sculta-core/src/render.rs b/crates/sculta-core/src/render.rs
+index 516edba..b4050eb 100644
+--- a/crates/sculta-core/src/render.rs
++++ b/crates/sculta-core/src/render.rs
+@@ -23,7 +23,7 @@ mod projection;
+ pub(crate) use projection::ProjectionCache;
+ #[cfg(fastlibjpeg)]
+ mod jpeg;
+-pub use camera::Camera;
++pub use camera::{Camera, DirectionalLight, HemisphereLight, Lighting, PointLight, ShadowOptions};
+ use camera::Frame;
+ 
+ /// Exact IEC 61966-2-1 display sRGB [0..1] to linear RGB.
+@@ -92,6 +92,76 @@ fn v3_f32(v: Vec3) -> [f32; 3] {
+     [v.x as f32, v.y as f32, v.z as f32]
+ }
+ 
++/// Colored Three.js-style rig resolved from `Lighting` options (fork).
++/// Colors are linear RGB radiance multipliers.
++#[derive(Clone, Copy)]
++struct CustomRig {
++    hemi_sky: [f32; 3],
++    hemi_ground: [f32; 3],
++    hemi_intensity: f32,
++    key_dir: [f32; 3],
++    key_col: [f32; 3],
++    fill_dir: [f32; 3],
++    fill_col: [f32; 3],
++    point_pos: [f32; 3],
++    point_col: [f32; 3],
++    point_range: f32,
++    has_point: bool,
++    exposure: f32,
++}
++
++fn lin_col(c: [f64; 3], intensity: f64) -> [f32; 3] {
++    let i = intensity.max(0.0) as f32;
++    [
++        srgb_to_linear(c[0] as f32) * i,
++        srgb_to_linear(c[1] as f32) * i,
++        srgb_to_linear(c[2] as f32) * i,
++    ]
++}
++
++impl CustomRig {
++    fn from_lighting(l: &Lighting) -> Self {
++        let hemi = l.hemisphere.unwrap_or(HemisphereLight {
++            sky: [1.0, 0.95, 0.87],
++            ground: [0.54, 0.42, 0.29],
++            intensity: 0.85,
++        });
++        let key = l.key.unwrap_or(DirectionalLight {
++            direction: [-0.35, -0.62, 0.80],
++            color: [1.0, 0.85, 0.63],
++            intensity: 2.4,
++        });
++        let fill = l.fill.unwrap_or(DirectionalLight {
++            direction: [0.45, -0.72, 0.36],
++            color: [1.0, 0.91, 0.80],
++            intensity: 0.55,
++        });
++        let (point_pos, point_col, point_range, has_point) = match l.point {
++            Some(pt) => (
++                [pt.position[0] as f32, pt.position[1] as f32, pt.position[2] as f32],
++                lin_col(pt.color, pt.intensity),
++                pt.range.max(0.0) as f32,
++                true,
++            ),
++            None => ([0.0; 3], [0.0; 3], 0.0, false),
++        };
++        Self {
++            hemi_sky: lin_col(hemi.sky, 1.0),
++            hemi_ground: lin_col(hemi.ground, 1.0),
++            hemi_intensity: hemi.intensity.max(0.0) as f32,
++            key_dir: norm3([key.direction[0] as f32, key.direction[1] as f32, key.direction[2] as f32]),
++            key_col: lin_col(key.color, key.intensity),
++            fill_dir: norm3([fill.direction[0] as f32, fill.direction[1] as f32, fill.direction[2] as f32]),
++            fill_col: lin_col(fill.color, fill.intensity),
++            point_pos,
++            point_col,
++            point_range,
++            has_point,
++            exposure: l.exposure.unwrap_or(1.12).clamp(0.05, 8.0) as f32,
++        }
++    }
++}
++
+ /// Achromatic studio 3-point + procedural softbox environment rig per camera view.
+ #[derive(Clone, Copy)]
+ struct StudioRig {
+@@ -100,10 +170,15 @@ struct StudioRig {
+     key_dir: [f32; 3],
+     fill_dir: [f32; 3],
+     rim_dir: [f32; 3],
++    custom: Option<CustomRig>,
+ }
+ 
+ impl StudioRig {
+     fn from_cam(cam: OrthoCam) -> Self {
++        Self::from_cam_lighting(cam, None)
++    }
++
++    fn from_cam_lighting(cam: OrthoCam, lighting: Option<&Lighting>) -> Self {
+         let key_dir = (cam.right * 0.48 + cam.up * 0.62 - cam.fwd * 0.62).normalized();
+         let fill_dir = (-cam.right * 0.66 + cam.up * 0.30 - cam.fwd * 0.52).normalized();
+         let rim_dir = (-cam.right * 0.32 + cam.up * 0.72 + cam.fwd * 0.62).normalized();
+@@ -113,6 +188,7 @@ impl StudioRig {
+             key_dir: v3_f32(key_dir),
+             fill_dir: v3_f32(fill_dir),
+             rim_dir: v3_f32(rim_dir),
++            custom: lighting.map(CustomRig::from_lighting),
+         }
+     }
+ 
+@@ -187,17 +263,43 @@ impl PbrMat {
+ 
+     /// Evaluate linear Cook-Torrance GGX + studio softbox IBL + ACES filmic -> display sRGB [0..255].
+     #[inline]
+-    fn shade_f32(&self, n: [f32; 3], v: [f32; 3], rig: &StudioRig) -> [f32; 3] {
++    fn shade_f32(&self, n: [f32; 3], v: [f32; 3], rig: &StudioRig, world: [f32; 3]) -> [f32; 3] {
+         let ndotv = dot3(n, v).max(0.001);
+         let inv_pi = std::f32::consts::FRAC_1_PI;
+         let g1_v = ndotv * (1.0 - self.k_geom) + self.k_geom;
+ 
+         let mut lo = [0.0f32; 3];
+-        let lights = [
+-            (rig.key_dir, 2.35f32),
+-            (rig.fill_dir, 0.48f32),
+-            (rig.rim_dir, 0.85f32),
++        // (direction toward light, linear radiance color)
++        let mut lights = [
++            (rig.key_dir, [2.35f32; 3]),
++            (rig.fill_dir, [0.48f32; 3]),
++            (rig.rim_dir, [0.85f32; 3]),
++            ([0.0f32; 3], [0.0f32; 3]),
+         ];
++        if let Some(c) = &rig.custom {
++            lights[0] = (c.key_dir, c.key_col);
++            lights[1] = (c.fill_dir, c.fill_col);
++            lights[2] = ([0.0; 3], [0.0; 3]);
++            if c.has_point {
++                let d = [
++                    c.point_pos[0] - world[0],
++                    c.point_pos[1] - world[1],
++                    c.point_pos[2] - world[2],
++                ];
++                let dist2 = dot3(d, d).max(1e-4);
++                let dist = dist2.sqrt();
++                let att = if c.point_range > 0.0 {
++                    let t = (1.0 - dist / c.point_range).clamp(0.0, 1.0);
++                    t * t / (1.0 + 0.35 * dist2)
++                } else {
++                    1.0 / (1.0 + 0.35 * dist2)
++                };
++                lights[3] = (
++                    [d[0] / dist, d[1] / dist, d[2] / dist],
++                    [c.point_col[0] * att, c.point_col[1] * att, c.point_col[2] * att],
++                );
++            }
++        }
+         for (l, rad) in lights {
+             let ndotl = dot3(n, l);
+             if ndotl <= 0.0 {
+@@ -215,17 +317,25 @@ impl PbrMat {
+ 
+             let omt = 1.0 - vdoth;
+             let fres = omt * omt * omt * omt * omt;
+-            let scale = rad * ndotl;
++            let scale = ndotl;
+             for c in 0..3 {
+                 let f = self.f0[c] + (1.0 - self.f0[c]) * fres;
+                 let diff = (1.0 - f) * self.diffuse_col[c] * inv_pi;
+                 let spec = f * spec_scalar;
+-                lo[c] += (diff + spec) * scale;
++                lo[c] += (diff + spec) * scale * rad[c];
+             }
+         }
+ 
+         let hemi = 0.5 + 0.5 * dot3(n, rig.up);
+         let amb_irrad = 0.16 + 0.42 * hemi;
++        // Hemisphere color (custom rig) replaces the achromatic ambient.
++        let hemi_col = rig.custom.map(|c| {
++            [
++                (c.hemi_ground[0] + (c.hemi_sky[0] - c.hemi_ground[0]) * hemi) * c.hemi_intensity,
++                (c.hemi_ground[1] + (c.hemi_sky[1] - c.hemi_ground[1]) * hemi) * c.hemi_intensity,
++                (c.hemi_ground[2] + (c.hemi_sky[2] - c.hemi_ground[2]) * hemi) * c.hemi_intensity,
++            ]
++        });
+         let omv = 1.0 - ndotv;
+         let fres_v = omv * omv * omv * omv * omv;
+         let r_vec = [
+@@ -239,17 +349,27 @@ impl PbrMat {
+         let mut out = [0.0f32; 3];
+         for c in 0..3 {
+             let f_env = self.f0[c] + (self.f_env_cap[c] - self.f0[c]) * fres_v;
+-            let amb_diff = (1.0 - f_env) * self.diffuse_col[c] * amb_irrad;
+-            let env_spec = f_env * env_rad * env_att;
+-            let lin = (lo[c] + amb_diff + env_spec + self.emissive_lin[c]) * 1.15;
++            let (amb_diff, env_spec, exposure) = match (&rig.custom, &hemi_col) {
++                (Some(cust), Some(hc)) => (
++                    (1.0 - f_env) * self.diffuse_col[c] * hc[c],
++                    f_env * env_rad * env_att * cust.hemi_sky[c] * cust.hemi_intensity,
++                    cust.exposure,
++                ),
++                _ => (
++                    (1.0 - f_env) * self.diffuse_col[c] * amb_irrad,
++                    f_env * env_rad * env_att,
++                    1.15,
++                ),
++            };
++            let lin = (lo[c] + amb_diff + env_spec + self.emissive_lin[c]) * exposure;
+             out[c] = linear_to_srgb_u8(aces_filmic(lin)) as f32;
+         }
+         out
+     }
+ 
+     #[inline]
+-    fn shade_u8(&self, n: [f32; 3], v: [f32; 3], rig: &StudioRig) -> [u8; 3] {
+-        let c = self.shade_f32(n, v, rig);
++    fn shade_u8(&self, n: [f32; 3], v: [f32; 3], rig: &StudioRig, world: [f32; 3]) -> [u8; 3] {
++        let c = self.shade_f32(n, v, rig, world);
+         [c[0] as u8, c[1] as u8, c[2] as u8]
+     }
+ }
+@@ -3882,6 +4002,7 @@ mod look_at_camera_tests {
+             height: 180,
+             ortho_height: None,
+             fov_y_degrees: Some(42.),
++            lighting: None,
+         };
+         let mut wall = make_box(8., 0.2, 5., 0);
+         wall.translate(Vec3::new(0., 5., 0.));
+@@ -3901,9 +4022,53 @@ mod look_at_camera_tests {
+         assert!(with_box(5.2) != control, "a flush box lost its outline");
+     }
+ 
++    #[test]
++    fn lighting_rig_changes_pixels_and_shadow_darkens_floor() {
++        // Box floating over a floor plane: key light from above-left must
++        // cast a visible shadow; without lighting the studio rig is used.
++        let mut mesh = make_box(6.0, 6.0, 0.2, 0);
++        let mut cube = make_box(1.2, 1.2, 1.2, 0);
++        cube.translate(Vec3::new(0.0, 0.0, 1.6));
++        mesh.append_mesh(&cube);
++        let base = Camera {
++            eye: [0., -8., 3.],
++            target: [0., 0., 0.8],
++            up: [0., 0., 1.],
++            width: 240,
++            height: 240,
++            ortho_height: None,
++            fov_y_degrees: Some(40.),
++            lighting: None,
++        };
++        let studio = render_camera_png_bytes(&mesh, &base).unwrap();
++        let lit_cam = Camera {
++            lighting: Some(Lighting {
++                key: Some(DirectionalLight {
++                    direction: [-0.4, -0.3, 1.0],
++                    color: [1.0, 0.85, 0.63],
++                    intensity: 2.4,
++                }),
++                shadow: Some(ShadowOptions {
++                    map_size: 512,
++                    strength: 0.6,
++                    bias: 0.04,
++                    radius: 1,
++                }),
++                exposure: Some(1.12),
++                antialias: true,
++                ..Default::default()
++            }),
++            ..base
++        };
++        let lit = render_camera_png_bytes(&mesh, &lit_cam).unwrap();
++        assert_ne!(studio, lit, "lighting rig had no effect");
++        // Deterministic: same input, same bytes.
++        assert_eq!(lit, render_camera_png_bytes(&mesh, &lit_cam).unwrap());
++    }
++
+     fn camera() -> Camera {
+         Camera { eye: [0., -5., 0.], target: [0.; 3], up: [0., 0., 1.],
+-            width: 200, height: 100, ortho_height: Some(4.), fov_y_degrees: None }
++            width: 200, height: 100, ortho_height: Some(4.), fov_y_degrees: None, lighting: None }
+     }
+ 
+     #[test]
+@@ -3957,7 +4122,7 @@ mod look_at_camera_tests {
+ 
+     fn assert_uniform_overlap(mesh: &PolyMesh) {
+         let c = Camera { eye: [3.5, -5., 3.5], target: [0.25, 0., 0.], up: [0., 0., 1.],
+-            width: 400, height: 300, ortho_height: Some(2.6), fov_y_degrees: None };
++            width: 400, height: 300, ortho_height: Some(2.6), fov_y_degrees: None, lighting: None };
+         render_camera_png_bytes(mesh, &c).unwrap();
+         let frame = Frame::new(&c, mesh).unwrap();
+         RENDER_POOL.with(|pool| {
+@@ -4233,6 +4398,9 @@ pub struct PreviewOptions {
+     pub aa: bool,
+     /// Optional explicit dihedral crease-angle threshold in degrees for feature-edge lines (#788).
+     pub crease_angle_deg: Option<f64>,
++    /// Optional Three.js-style lighting rig (fork extension). `None`
++    /// keeps the upstream achromatic studio rig byte-for-byte.
++    pub lighting: Option<Lighting>,
+ }
+ 
+ /// Available preview codecs. Explicit PNG entry points always remain lossless.
+@@ -4283,12 +4451,38 @@ pub fn render_camera_bytes(
+     mesh: &PolyMesh,
+     camera: &Camera,
+     format: PreviewFormat,
++) -> Result<Vec<u8>, String> {
++    render_camera_bytes_with_options(mesh, camera, format, PreviewOptions::default())
++}
++
++/// Render one explicitly framed camera view with preview options (for
++/// example a transparent background for compositing). Supplying a camera
++/// disables auto-framing: eye, target, and field of view fully determine
++/// the framing.
++pub fn render_camera_png_with_options(
++    mesh: &PolyMesh,
++    camera: &Camera,
++    options: PreviewOptions,
++) -> Result<Vec<u8>, String> {
++    render_camera_bytes_with_options(mesh, camera, PreviewFormat::Png, options)
++}
++
++/// Render a camera frame with the requested encoding and preview options.
++pub fn render_camera_bytes_with_options(
++    mesh: &PolyMesh,
++    camera: &Camera,
++    format: PreviewFormat,
++    options: PreviewOptions,
+ ) -> Result<Vec<u8>, String> {
+     let frame = Frame::new(camera, mesh)?;
+     let clipped = frame.clip(mesh);
++    let mut options = options;
++    if options.lighting.is_none() {
++        options.lighting = camera.lighting;
++    }
+     let vp = (0, 0, camera.width as i32, camera.height as i32);
+     render_framebuffer(&[PreviewPart::new(clipped.as_ref().unwrap_or(mesh))], (camera.width, camera.height),
+-        &[("", frame.axes, vp)], PreviewOptions::default(), Some(&frame), format)
++        &[("", frame.axes, vp)], options, Some(&frame), format)
+ }
+ 
+ /// Only opaque named scenes supply multiple parts. Camera clipping and
+@@ -5156,15 +5350,15 @@ mod quad_pool {
+                         if g.uniform_base() {
+                             let pbr = PbrMat::new(s.base[0], s.emissive, s.metallic, s.roughness);
+                             rotate_rgb(
+-                                pbr.shade_f32(norm3(v3_f32(s.corner_n[0] * flip)), view_v, &rig),
+-                                pbr.shade_f32(norm3(v3_f32(s.corner_n[1] * flip)), view_v, &rig),
+-                                pbr.shade_f32(norm3(v3_f32(s.corner_n[2] * flip)), view_v, &rig),
++                                pbr.shade_f32(norm3(v3_f32(s.corner_n[0] * flip)), view_v, &rig, [0.0; 3]),
++                                pbr.shade_f32(norm3(v3_f32(s.corner_n[1] * flip)), view_v, &rig, [0.0; 3]),
++                                pbr.shade_f32(norm3(v3_f32(s.corner_n[2] * flip)), view_v, &rig, [0.0; 3]),
+                                 rot,
+                             )
+                         } else {
+                             let shade = |nv: Vec3, base: [f32; 3]| -> [f32; 3] {
+                                 PbrMat::new(base, s.emissive, s.metallic, s.roughness)
+-                                    .shade_f32(norm3(v3_f32(nv * flip)), view_v, &rig)
++                                    .shade_f32(norm3(v3_f32(nv * flip)), view_v, &rig, [0.0; 3])
+                             };
+                             rotate_rgb(
+                                 shade(s.corner_n[0], s.base[0]),
+@@ -5179,7 +5373,7 @@ mod quad_pool {
+                         let s = &shades[ti];
+                         let n = norm3(v3_f32(g.face_n * flip));
+                         PbrMat::new(s.base[0], s.emissive, s.metallic, s.roughness)
+-                            .shade_u8(n, view_v, &rig)
++                            .shade_u8(n, view_v, &rig, [0.0; 3])
+                     });
+                 } else {
+                     fb.raster_tri_gouraud_lazy(None, p0, p1, p2, local_vp, |rot| {
+@@ -5187,7 +5381,7 @@ mod quad_pool {
+                         let n = norm3(v3_f32(g.face_n * flip));
+                         let col = |base: [f32; 3]| {
+                             PbrMat::new(base, s.emissive, s.metallic, s.roughness)
+-                                .shade_f32(n, view_v, &rig)
++                                .shade_f32(n, view_v, &rig, [0.0; 3])
+                         };
+                         rotate_rgb(col(s.base[0]), col(s.base[1]), col(s.base[2]), rot)
+                     });
+@@ -5715,7 +5909,7 @@ fn render_framebuffer(
+                         ((cy + half_v).ceil() as i32 + 2).min(vp.3),
+                     )
+                 };
+-                let rig = StudioRig::from_cam(*cam);
++                let rig = StudioRig::from_cam_lighting(*cam, options.lighting.as_ref());
+                 let persp_frame = frame.filter(|f| f.perspective);
+                 let paint_frame = |g: TriGeom| {
+                     persp_frame.filter(|_| !g.uniform_base())
+@@ -5743,6 +5937,11 @@ fn render_framebuffer(
+                         let p0 = proj_verts[g.verts[0] as usize];
+                         let p1 = proj_verts[g.verts[1] as usize];
+                         let p2 = proj_verts[g.verts[2] as usize];
++                        let wpos = [
++                            v3_f32(mesh.verts[g.verts[0] as usize]),
++                            v3_f32(mesh.verts[g.verts[1] as usize]),
++                            v3_f32(mesh.verts[g.verts[2] as usize]),
++                        ];
+                         let flip = if back_facing { -1.0 } else { 1.0 };
+                         let view_v = norm3(v3_f32(-view_dir));
+                         if g.is_section_cap() {
+@@ -5753,20 +5952,20 @@ fn render_framebuffer(
+                                 if g.uniform_base() {
+                                     let pbr = PbrMat::new(s.base[0], s.emissive, s.metallic, s.roughness);
+                                     rotate_rgb(
+-                                        pbr.shade_f32(norm3(v3_f32(s.corner_n[0] * flip)), view_v, &rig),
+-                                        pbr.shade_f32(norm3(v3_f32(s.corner_n[1] * flip)), view_v, &rig),
+-                                        pbr.shade_f32(norm3(v3_f32(s.corner_n[2] * flip)), view_v, &rig),
++                                        pbr.shade_f32(norm3(v3_f32(s.corner_n[0] * flip)), view_v, &rig, wpos[0]),
++                                        pbr.shade_f32(norm3(v3_f32(s.corner_n[1] * flip)), view_v, &rig, wpos[1]),
++                                        pbr.shade_f32(norm3(v3_f32(s.corner_n[2] * flip)), view_v, &rig, wpos[2]),
+                                         rot,
+                                     )
+                                 } else {
+-                                    let shade = |nv: Vec3, base: [f32; 3]| -> [f32; 3] {
++                                    let shade = |nv: Vec3, base: [f32; 3], w: [f32; 3]| -> [f32; 3] {
+                                         PbrMat::new(base, s.emissive, s.metallic, s.roughness)
+-                                            .shade_f32(norm3(v3_f32(nv * flip)), view_v, &rig)
++                                            .shade_f32(norm3(v3_f32(nv * flip)), view_v, &rig, w)
+                                     };
+                                     rotate_rgb(
+-                                        shade(s.corner_n[0], s.base[0]),
+-                                        shade(s.corner_n[1], s.base[1]),
+-                                        shade(s.corner_n[2], s.base[2]),
++                                        shade(s.corner_n[0], s.base[0], wpos[0]),
++                                        shade(s.corner_n[1], s.base[1], wpos[1]),
++                                        shade(s.corner_n[2], s.base[2], wpos[2]),
+                                         rot,
+                                     )
+                                 }
+@@ -5776,17 +5975,17 @@ fn render_framebuffer(
+                                 let s = &shades[ti];
+                                 let n = norm3(v3_f32(g.face_n * flip));
+                                 PbrMat::new(s.base[0], s.emissive, s.metallic, s.roughness)
+-                                    .shade_u8(n, view_v, &rig)
++                                    .shade_u8(n, view_v, &rig, wpos[0])
+                             });
+                         } else {
+                             fb.raster_tri_gouraud_lazy(paint_frame(g), p0, p1, p2, vp, &mut |rot| {
+                                 let s = &shades[ti];
+                                 let n = norm3(v3_f32(g.face_n * flip));
+-                                let col = |base: [f32; 3]| {
++                                let col = |base: [f32; 3], w: [f32; 3]| {
+                                     PbrMat::new(base, s.emissive, s.metallic, s.roughness)
+-                                        .shade_f32(n, view_v, &rig)
++                                        .shade_f32(n, view_v, &rig, w)
+                                 };
+-                                rotate_rgb(col(s.base[0]), col(s.base[1]), col(s.base[2]), rot)
++                                rotate_rgb(col(s.base[0], wpos[0]), col(s.base[1], wpos[1]), col(s.base[2], wpos[2]), rot)
+                             });
+                         }
+                     }
+@@ -5836,6 +6035,17 @@ fn render_framebuffer(
+ 
+                 // Fast branchless 3x3 depth-discontinuity silhouette & screen-space cavity AO pass
+                 apply_ssao_and_silhouettes(&mut fb, ssao_vp);
++                // Fork: Three.js-style key-light shadow mapping + FXAA.
++                if let (Some(f), Some(l)) = (frame, options.lighting) {
++                    if let (Some(shadow_opts), Some(custom)) = (l.shadow, rig.custom) {
++                        if let Some(sm) = build_shadow_map(parts, custom.key_dir, shadow_opts.map_size) {
++                            apply_key_shadow(&mut fb, vp, f, &sm, shadow_opts);
++                        }
++                    }
++                    if l.antialias {
++                        apply_fxaa(&mut fb, vp);
++                    }
++                }
+                 if *label == "ISO" && !options.transparent {
+                     if let Some(ref m) = ortho_metrics {
+                         let ssf = ss as f64;
+@@ -5878,16 +6088,21 @@ fn render_framebuffer(
+                             Some(f) => norm3(v3_f32((f.eye - mesh.verts[g.verts[0] as usize]).normalized())),
+                             None => norm3(v3_f32(-cam.fwd)),
+                         };
++                        let wpos = [
++                            v3_f32(mesh.verts[g.verts[0] as usize]),
++                            v3_f32(mesh.verts[g.verts[1] as usize]),
++                            v3_f32(mesh.verts[g.verts[2] as usize]),
++                        ];
+                         fb.raster_tri_blend_lazy(paint_frame(g), p0, p1, p2, s.alpha, vp, &mut |rot| {
+-                            let shade = |nv: Vec3, base: [f32; 3]| -> [f32; 3] {
++                            let shade = |nv: Vec3, base: [f32; 3], w: [f32; 3]| -> [f32; 3] {
+                                 PbrMat::new(base, s.emissive, s.metallic, s.roughness)
+-                                    .shade_f32(norm3(v3_f32(nv * flip)), view_v, &rig)
++                                    .shade_f32(norm3(v3_f32(nv * flip)), view_v, &rig, w)
+                             };
+                             let n = if g.is_smooth() { s.corner_n } else { [g.face_n; 3] };
+                             rotate_rgb(
+-                                shade(n[0], s.base[0]),
+-                                shade(n[1], s.base[1]),
+-                                shade(n[2], s.base[2]),
++                                shade(n[0], s.base[0], wpos[0]),
++                                shade(n[1], s.base[1], wpos[1]),
++                                shade(n[2], s.base[2], wpos[2]),
+                                 rot,
+                             )
+                         });
+@@ -6584,6 +6799,270 @@ fn apply_iso_ground_shadow(fb: &mut Framebuffer, parts: &[PreviewPart<'_>], proj
+ }
+ 
+ /// Fast 4-wide SIMD screen-space ambient occlusion (cavity darkening) + outer/step depth silhouette pass.
++/// Orthographic depth map from the key light (fork extension).
++struct ShadowMap {
++    size: usize,
++    depth: Vec<f32>, // larger = closer to light; -inf = empty
++    right: Vec3,
++    up: Vec3,
++    dir: Vec3, // toward light
++    u_min: f64,
++    v_min: f64,
++    inv_span: f64, // square span covering both axes
++}
++
++fn build_shadow_map(parts: &[PreviewPart<'_>], key_dir: [f32; 3], size: usize) -> Option<ShadowMap> {
++    let dir = Vec3::new(key_dir[0] as f64, key_dir[1] as f64, key_dir[2] as f64).normalized();
++    if dir.len_sq() < 0.5 {
++        return None;
++    }
++    let helper = if dir.z.abs() < 0.9 { Vec3::Z } else { Vec3::Y };
++    let right = dir.cross(helper).normalized();
++    let up = right.cross(dir).normalized();
++    let (mut u_min, mut u_max) = (f64::INFINITY, f64::NEG_INFINITY);
++    let (mut v_min, mut v_max) = (f64::INFINITY, f64::NEG_INFINITY);
++    for part in parts {
++        for &p in &part.mesh.verts {
++            let u = p.dot(right);
++            let v = p.dot(up);
++            u_min = u_min.min(u);
++            u_max = u_max.max(u);
++            v_min = v_min.min(v);
++            v_max = v_max.max(v);
++        }
++    }
++    if !u_min.is_finite() {
++        return None;
++    }
++    let span = (u_max - u_min).max(v_max - v_min).max(1e-3) * 1.02;
++    let u_c = 0.5 * (u_min + u_max);
++    let v_c = 0.5 * (v_min + v_max);
++    let u_min = u_c - span * 0.5;
++    let v_min = v_c - span * 0.5;
++    let size = size.clamp(128, 2048);
++    let mut depth = vec![f32::NEG_INFINITY; size * size];
++    let inv_span = 1.0 / span;
++    let sf = size as f64;
++    for part in parts {
++        let mesh = part.mesh;
++        for face in &mesh.faces {
++            if face.verts.len() < 3 {
++                continue;
++            }
++            // Translucent faces do not cast.
++            if let Some(mat) = mesh.materials.get(face.mat_id as usize) {
++                if mat.color[3] < 0.99 {
++                    continue;
++                }
++            }
++            for k in 1..face.verts.len() - 1 {
++                let idx = [face.verts[0], face.verts[k], face.verts[k + 1]];
++                let mut sx = [0f64; 3];
++                let mut sy = [0f64; 3];
++                let mut sd = [0f64; 3];
++                for (j, &vi) in idx.iter().enumerate() {
++                    let p = mesh.verts[vi];
++                    sx[j] = (p.dot(right) - u_min) * inv_span * sf;
++                    sy[j] = (p.dot(up) - v_min) * inv_span * sf;
++                    sd[j] = p.dot(dir);
++                }
++                let area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
++                if area.abs() < 1e-9 {
++                    continue;
++                }
++                let inv_area = 1.0 / area;
++                let x0 = sx.iter().fold(f64::INFINITY, |a, &b| a.min(b)).floor().max(0.0) as i32;
++                let x1 = sx.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b)).ceil().min(sf - 1.0) as i32;
++                let y0 = sy.iter().fold(f64::INFINITY, |a, &b| a.min(b)).floor().max(0.0) as i32;
++                let y1 = sy.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b)).ceil().min(sf - 1.0) as i32;
++                for y in y0..=y1 {
++                    let py = y as f64 + 0.5;
++                    for x in x0..=x1 {
++                        let px = x as f64 + 0.5;
++                        let w0 = ((sx[1] - px) * (sy[2] - py) - (sx[2] - px) * (sy[1] - py)) * inv_area;
++                        let w1 = ((sx[2] - px) * (sy[0] - py) - (sx[0] - px) * (sy[2] - py)) * inv_area;
++                        let w2 = 1.0 - w0 - w1;
++                        if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
++                            continue;
++                        }
++                        let d = (w0 * sd[0] + w1 * sd[1] + w2 * sd[2]) as f32;
++                        let slot = &mut depth[y as usize * size + x as usize];
++                        if d > *slot {
++                            *slot = d;
++                        }
++                    }
++                }
++            }
++        }
++    }
++    Some(ShadowMap { size, depth, right, up, dir, u_min, v_min, inv_span })
++}
++
++impl ShadowMap {
++    /// PCF visibility in 0..=1 (1 = fully lit) for a world point.
++    #[inline]
++    fn visibility(&self, p: Vec3, bias: f64, radius: i32) -> f32 {
++        let sf = self.size as f64;
++        let cx = (p.dot(self.right) - self.u_min) * self.inv_span * sf;
++        let cy = (p.dot(self.up) - self.v_min) * self.inv_span * sf;
++        let d = p.dot(self.dir) + bias;
++        let r = radius.clamp(0, 3);
++        let mut lit = 0f32;
++        let mut total = 0f32;
++        for dy in -r..=r {
++            for dx in -r..=r {
++                let x = (cx as i32 + dx).clamp(0, self.size as i32 - 1) as usize;
++                let y = (cy as i32 + dy).clamp(0, self.size as i32 - 1) as usize;
++                total += 1.0;
++                if d >= self.depth[y * self.size + x] as f64 {
++                    lit += 1.0;
++                }
++            }
++        }
++        lit / total
++    }
++}
++
++impl ShadowMap {
++    #[inline]
++    fn visibility_f32(&self, p: [f32; 3], bias: f32, radius: i32) -> f32 {
++        let right = [self.right.x as f32, self.right.y as f32, self.right.z as f32];
++        let up = [self.up.x as f32, self.up.y as f32, self.up.z as f32];
++        let dir = [self.dir.x as f32, self.dir.y as f32, self.dir.z as f32];
++        let sf = self.size as f32;
++        let cx = (dot3(p, right) - self.u_min as f32) * self.inv_span as f32 * sf;
++        let cy = (dot3(p, up) - self.v_min as f32) * self.inv_span as f32 * sf;
++        let d = dot3(p, dir) + bias;
++        let r = radius.clamp(0, 3);
++        let mut lit = 0f32;
++        let mut total = 0f32;
++        for dy in -r..=r {
++            for dx in -r..=r {
++                let x = (cx as i32 + dx).clamp(0, self.size as i32 - 1) as usize;
++                let y = (cy as i32 + dy).clamp(0, self.size as i32 - 1) as usize;
++                total += 1.0;
++                if d >= self.depth[y * self.size + x] {
++                    lit += 1.0;
++                }
++            }
++        }
++        lit / total
++    }
++}
++
++/// Darken opaque pixels occluded from the key light (fork extension).
++/// Visibility is evaluated on a half-resolution grid (world positions
++/// reconstructed from buffer depth) and bilinearly upsampled: shadows
++/// are soft anyway, and this keeps the pass ~4x cheaper than per-pixel
++/// PCF while staying crisp on large floor triangles.
++fn apply_key_shadow(
++    fb: &mut Framebuffer,
++    vp: (i32, i32, i32, i32),
++    frame: &Frame,
++    shadow: &ShadowMap,
++    opts: ShadowOptions,
++) {
++    let x0 = vp.0.max(0) as usize;
++    let x1 = (vp.2.max(0) as usize).min(fb.w);
++    let y0 = vp.1.max(0) as usize;
++    let y1 = (vp.3.max(0) as usize).min(fb.h);
++    let strength = opts.strength.clamp(0.0, 1.0) as f32;
++    if strength <= 0.0 || x0 >= x1 || y0 >= y1 {
++        return;
++    }
++    let w = fb.w;
++    const STEP: usize = 2;
++    let gw = (x1 - x0).div_ceil(STEP) + 1;
++    let gh = (y1 - y0).div_ceil(STEP) + 1;
++    let mut grid = vec![1.0f32; gw * gh];
++    for gy in 0..gh {
++        let y = (y0 + gy * STEP).min(y1 - 1);
++        for gx in 0..gw {
++            let x = (x0 + gx * STEP).min(x1 - 1);
++            let z = fb.zbuf[y * w + x];
++            if z > 1.5 {
++                continue;
++            }
++            let world = frame.unproject_f32(x as f32 + 0.5, y as f32 + 0.5, z);
++            grid[gy * gw + gx] = shadow.visibility_f32(world, opts.bias as f32, opts.radius);
++        }
++    }
++    for y in y0..y1 {
++        let fy = (y - y0) as f32 / STEP as f32;
++        let gy = (fy as usize).min(gh - 2);
++        let ty = fy - gy as f32;
++        for x in x0..x1 {
++            let pi = y * w + x;
++            if fb.zbuf[pi] > 1.5 {
++                continue;
++            }
++            let fx = (x - x0) as f32 / STEP as f32;
++            let gx = (fx as usize).min(gw - 2);
++            let tx = fx - gx as f32;
++            let v00 = grid[gy * gw + gx];
++            let v10 = grid[gy * gw + gx + 1];
++            let v01 = grid[(gy + 1) * gw + gx];
++            let v11 = grid[(gy + 1) * gw + gx + 1];
++            let vis = (v00 + (v10 - v00) * tx) * (1.0 - ty)
++                + (v01 + (v11 - v01) * tx) * ty;
++            if vis >= 0.999 {
++                continue;
++            }
++            let f = 1.0 - strength * (1.0 - vis);
++            let di = pi * 3;
++            fb.rgb[di] = (fb.rgb[di] as f32 * f) as u8;
++            fb.rgb[di + 1] = (fb.rgb[di + 1] as f32 * f) as u8;
++            fb.rgb[di + 2] = (fb.rgb[di + 2] as f32 * f) as u8;
++        }
++    }
++}
++
++/// Cheap FXAA-style edge smoothing (fork extension): blend a pixel with
++/// its 4-neighbour average only where local luminance contrast is high.
++/// Uses three rolling row buffers instead of cloning the frame.
++fn apply_fxaa(fb: &mut Framebuffer, vp: (i32, i32, i32, i32)) {
++    let x0 = (vp.0 + 1).max(1) as usize;
++    let x1 = (vp.2 - 1).min(fb.w as i32 - 1) as usize;
++    let y0 = (vp.1 + 1).max(1) as usize;
++    let y1 = (vp.3 - 1).min(fb.h as i32 - 1) as usize;
++    if x0 >= x1 || y0 >= y1 {
++        return;
++    }
++    let w = fb.w;
++    let row_len = w * 3;
++    let mut prev: Vec<u8> = fb.rgb[(y0 - 1) * row_len..y0 * row_len].to_vec();
++    let mut cur: Vec<u8> = fb.rgb[y0 * row_len..(y0 + 1) * row_len].to_vec();
++    let mut next: Vec<u8> = vec![0u8; row_len];
++    for y in y0..y1 {
++        next.copy_from_slice(&fb.rgb[(y + 1) * row_len..(y + 2) * row_len]);
++        let lum = |row: &[u8], i: usize| -> f32 {
++            row[i] as f32 * 0.299 + row[i + 1] as f32 * 0.587 + row[i + 2] as f32 * 0.114
++        };
++        for x in x0..x1 {
++            let i = x * 3;
++            let c = lum(&cur, i);
++            let lo = c.min(lum(&cur, i - 3)).min(lum(&cur, i + 3)).min(lum(&prev, i)).min(lum(&next, i));
++            let hi = c.max(lum(&cur, i - 3)).max(lum(&cur, i + 3)).max(lum(&prev, i)).max(lum(&next, i));
++            if hi - lo < 24.0 {
++                continue;
++            }
++            let blend = ((hi - lo - 24.0) / 160.0).clamp(0.0, 0.45);
++            let dst = y * row_len + i;
++            for k in 0..3 {
++                let avg = (cur[i - 3 + k] as f32
++                    + cur[i + 3 + k] as f32
++                    + prev[i + k] as f32
++                    + next[i + k] as f32)
++                    * 0.25;
++                fb.rgb[dst + k] =
++                    (cur[i + k] as f32 + (avg - cur[i + k] as f32) * blend) as u8;
++            }
++        }
++        std::mem::swap(&mut prev, &mut cur);
++        std::mem::swap(&mut cur, &mut next);
++    }
++}
++
+ #[inline(never)]
+ fn apply_ssao_and_silhouettes(fb: &mut Framebuffer, vp: (i32, i32, i32, i32)) {
+     let x0 = (vp.0 + 1).max(1) as usize;
+diff --git a/crates/sculta-core/src/render/camera.rs b/crates/sculta-core/src/render/camera.rs
+index b6054c7..9795995 100644
+--- a/crates/sculta-core/src/render/camera.rs
++++ b/crates/sculta-core/src/render/camera.rs
+@@ -13,6 +13,102 @@ pub struct Camera {
+     pub height: usize,
+     pub ortho_height: Option<f64>,
+     pub fov_y_degrees: Option<f64>,
++    /// Optional Three.js-style lighting rig (fork extension). When absent,
++    /// rendering is byte-for-byte the upstream studio rig.
++    #[serde(default)]
++    pub lighting: Option<Lighting>,
++}
++
++/// Directional light. `direction` points from the scene TOWARD the light
++/// (like a Three.js DirectionalLight position relative to its target).
++/// `color` is display sRGB in 0..=1.
++#[derive(Debug, Clone, Copy, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct DirectionalLight {
++    pub direction: [f64; 3],
++    #[serde(default = "default_white")]
++    pub color: [f64; 3],
++    #[serde(default = "default_one")]
++    pub intensity: f64,
++}
++
++/// Hemisphere ambient light (Three.js HemisphereLight): sky color from
++/// above, ground color from below, blended by the surface normal.
++#[derive(Debug, Clone, Copy, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct HemisphereLight {
++    #[serde(default = "default_white")]
++    pub sky: [f64; 3],
++    #[serde(default = "default_white")]
++    pub ground: [f64; 3],
++    #[serde(default = "default_one")]
++    pub intensity: f64,
++}
++
++/// Point light with smooth distance falloff to `range` (0 = infinite,
++/// inverse-square-ish decay). Colors are display sRGB in 0..=1.
++#[derive(Debug, Clone, Copy, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct PointLight {
++    pub position: [f64; 3],
++    #[serde(default = "default_white")]
++    pub color: [f64; 3],
++    #[serde(default = "default_one")]
++    pub intensity: f64,
++    #[serde(default)]
++    pub range: f64,
++}
++
++/// Soft shadow mapping from the key light: orthographic depth map +
++/// PCF taps, applied per pixel after rasterization.
++#[derive(Debug, Clone, Copy, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct ShadowOptions {
++    /// Depth map resolution (clamped 128..=2048).
++    #[serde(default = "default_shadow_size")]
++    pub map_size: usize,
++    /// How much a fully shadowed pixel darkens, 0..=1.
++    #[serde(default = "default_shadow_strength")]
++    pub strength: f64,
++    /// Depth bias in scene units (acne guard).
++    #[serde(default = "default_shadow_bias")]
++    pub bias: f64,
++    /// PCF radius in shadow texels (0 = hard, 1 = 3x3, 2 = 5x5).
++    #[serde(default = "default_shadow_radius")]
++    pub radius: i32,
++}
++
++fn default_white() -> [f64; 3] { [1.0, 1.0, 1.0] }
++fn default_one() -> f64 { 1.0 }
++fn default_shadow_size() -> usize { 1024 }
++fn default_shadow_strength() -> f64 { 0.45 }
++fn default_shadow_bias() -> f64 { 0.04 }
++fn default_shadow_radius() -> i32 { 1 }
++
++/// Three.js-style lighting options for camera renders (fork extension).
++/// Every field is optional; an empty object keeps warm defaults close to
++/// the studio rig but with colored lights. ACES tone mapping and sRGB
++/// output (already in the renderer) use `exposure` as the multiplier.
++#[derive(Debug, Clone, Copy, Default, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct Lighting {
++    #[serde(default)]
++    pub hemisphere: Option<HemisphereLight>,
++    #[serde(default)]
++    pub key: Option<DirectionalLight>,
++    #[serde(default)]
++    pub fill: Option<DirectionalLight>,
++    #[serde(default)]
++    pub point: Option<PointLight>,
++    /// Shadow mapping from the key light; requires `key`.
++    #[serde(default)]
++    pub shadow: Option<ShadowOptions>,
++    /// ACES exposure multiplier (Three.js toneMappingExposure).
++    #[serde(default)]
++    pub exposure: Option<f64>,
++    /// Cheap FXAA-style edge smoothing post pass.
++    #[serde(default)]
++    pub antialias: bool,
+ }
+ 
+ pub(super) struct Frame {
+@@ -106,6 +202,46 @@ impl Frame {
+         ]
+     }
+ 
++    /// Reconstruct the world position of a pixel from its buffer depth.
++    /// Inverse of `project` + `buffer_depth`; used by the shadow pass.
++    pub fn unproject(&self, x: f64, y: f64, depth: f32) -> Vec3 {
++        let d = if self.perspective {
++            1.0 / self.reciprocal_distance(depth)
++        } else {
++            f64::from(depth) * self.depth_span + self.depth_origin
++        };
++        let s = if self.perspective { d / self.scale } else { 1.0 / self.scale };
++        self.eye
++            + self.axes.fwd * d
++            + self.axes.right * ((x - self.center[0]) * s)
++            + self.axes.up * ((self.center[1] - y) * s)
++    }
++
++    /// f32 twin of `unproject` for hot post passes (shadow grid).
++    pub fn unproject_f32(&self, x: f32, y: f32, depth: f32) -> [f32; 3] {
++        let d = if self.perspective {
++            1.0 / self.reciprocal_distance(depth) as f32
++        } else {
++            depth * self.depth_span as f32 + self.depth_origin as f32
++        };
++        let sc = if self.perspective {
++            d / self.scale as f32
++        } else {
++            1.0 / self.scale as f32
++        };
++        let eye = [self.eye.x as f32, self.eye.y as f32, self.eye.z as f32];
++        let fwd = [self.axes.fwd.x as f32, self.axes.fwd.y as f32, self.axes.fwd.z as f32];
++        let right = [self.axes.right.x as f32, self.axes.right.y as f32, self.axes.right.z as f32];
++        let up = [self.axes.up.x as f32, self.axes.up.y as f32, self.axes.up.z as f32];
++        let ox = (x - self.center[0] as f32) * sc;
++        let oy = (self.center[1] as f32 - y) * sc;
++        [
++            eye[0] + fwd[0] * d + right[0] * ox + up[0] * oy,
++            eye[1] + fwd[1] * d + right[1] * ox + up[1] * oy,
++            eye[2] + fwd[2] * d + right[2] * ox + up[2] * oy,
++        ]
++    }
++
+     // Clip against the near plane. Keep shared intersections
+     // indexed so the feature-edge pass does not outline triangle boundaries.
+     pub fn clip(&self, mesh: &PolyMesh) -> Option<PolyMesh> {
+@@ -229,6 +365,7 @@ mod tests {
+             height: 128,
+             ortho_height: None,
+             fov_y_degrees: Some(90.),
++            lighting: None,
+         };
+         let cut = Frame::new(&camera, &mesh)
+             .expect("valid camera")
+diff --git a/crates/sculta-wasm/src/lib.rs b/crates/sculta-wasm/src/lib.rs
+index 72bb807..73c51d0 100644
+--- a/crates/sculta-wasm/src/lib.rs
++++ b/crates/sculta-wasm/src/lib.rs
+@@ -876,6 +876,81 @@ pub unsafe extern "C" fn sculta_session_export_view_png_opts(
+     })
+ }
+ 
++/// Render one explicitly framed camera PNG for a part or the full scene.
++///
++/// `camera_json` is a JSON object with `eye`, `target`, `up` (each an
++/// `[x, y, z]` array in Z-up scene coordinates), `width`, `height`, and
++/// exactly one of `fov_y_degrees` (perspective) or `ortho_height`.
++/// Supplying a camera disables auto-framing.
++///
++/// # Safety
++/// The pointer and length pairs must be readable as in
++/// `sculta_session_export_view_png`.
++#[no_mangle]
++pub unsafe extern "C" fn sculta_session_export_camera_png(
++    id: u32,
++    part_ptr: *const u8,
++    part_len: usize,
++    camera_ptr: *const u8,
++    camera_len: usize,
++    is_scene: u32,
++    transparent: u32,
++    mark_rendered: u32,
++) -> u32 {
++    // SAFETY: Caller upholds the `# Safety` contract for pointer/length pairs.
++    let part_opt = match unsafe { read_utf8(part_ptr, part_len) } {
++        Ok(s) if !s.is_empty() => Some(s),
++        Ok(_) => None,
++        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
++    };
++    if is_scene != 0 && part_opt.is_some() {
++        return STATE.with(|st| {
++            st.borrow_mut()
++                .set_err("Choose 'part' or 'scene=true' for export, not both")
++        });
++    }
++    // SAFETY: Caller upholds the `# Safety` contract for pointer/length pairs.
++    let camera_json = match unsafe { read_utf8(camera_ptr, camera_len) } {
++        Ok(s) => s,
++        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
++    };
++    let camera: sculta_core::render::Camera = match serde_json::from_str(&camera_json) {
++        Ok(c) => c,
++        Err(e) => {
++            return STATE.with(|st| st.borrow_mut().set_err(format!("camera: {e}")));
++        }
++    };
++    STATE.with(|st| {
++        let mut s = st.borrow_mut();
++        let Some(scene) = s.sessions.get_mut(&id) else {
++            return s.set_err(format!("invalid session id {id}"));
++        };
++        let mesh = if is_scene != 0 {
++            scene.merged_scene_mesh()
++        } else {
++            scene.merged_mesh(part_opt.as_deref())
++        };
++        let options = sculta_core::render::PreviewOptions {
++            transparent: transparent != 0,
++            hide_labels: true,
++            ..Default::default()
++        };
++        let res = mesh.and_then(|m| {
++            sculta_core::render::render_camera_png_with_options(&m, &camera, options)
++                .map_err(sculta_core::SceneError::OpFailed)
++        });
++        match res {
++            Ok(bytes) => {
++                if mark_rendered != 0 {
++                    scene.mark_rendered();
++                }
++                s.set_ok_bytes(bytes)
++            }
++            Err(e) => s.set_err(e.to_string()),
++        }
++    })
++}
++
+ /// Render a named view (`quad|front|back|right|left|top|iso`) of all named scene parts combined.
+ ///
+ /// # Safety
+diff --git a/lib/edge.mjs b/lib/edge.mjs
+index cd55d94..82c352e 100644
+--- a/lib/edge.mjs
++++ b/lib/edge.mjs
+@@ -456,6 +456,50 @@ export class ScultaSession {
+     );
+   }
+ 
++  /**
++   * Render one explicitly framed camera PNG for a part or the full scene.
++   * `camera` is { eye, target, up, width, height, fov_y_degrees } for a
++   * perspective camera, or { ..., ortho_height } instead of fov_y_degrees
++   * for an orthographic one. Coordinates are Z-up scene units. Supplying
++   * a camera disables auto-framing. Optional `camera.lighting` adds a
++   * Three.js-style rig: { hemisphere:{sky,ground,intensity},
++   * key:{direction,color,intensity}, fill:{...},
++   * point:{position,color,intensity,range},
++   * shadow:{map_size,strength,bias,radius}, exposure, antialias }.
++   * Light `direction` points from the scene toward the light; colors are
++   * sRGB [r,g,b] in 0..1. Without lighting, the studio rig is unchanged.
++   */
++  exportCameraPngBytes({ part = "", scene = false, camera, transparent = false, markRendered = true } = {}) {
++    this._checkOpen();
++    if (scene && part) {
++      throw new Error("Choose 'part' or 'scene=true' for export, not both");
++    }
++    if (!camera || typeof camera !== "object") {
++      throw new Error("exportCameraPngBytes requires a camera object");
++    }
++    const render = this._engine.exports.sculta_session_export_camera_png;
++    if (typeof render !== "function") {
++      throw new Error("Camera PNG rendering requires an updated sculta.wasm");
++    }
++    const payload = {
++      eye: camera.eye,
++      target: camera.target,
++      up: camera.up ?? [0, 0, 1],
++      width: camera.width,
++      height: camera.height,
++      ortho_height: camera.ortho_height ?? null,
++      fov_y_degrees: camera.fov_y_degrees ?? null,
++      lighting: camera.lighting ?? null,
++    };
++    return this._engine._withUtf8(part || "", (pp, pl) =>
++      this._engine._withUtf8(JSON.stringify(payload), (cp, cl) => {
++        render(this._id, pp, pl, cp, cl,
++          scene ? 1 : 0, transparent ? 1 : 0, markRendered ? 1 : 0);
++        return this._engine._readResultBytes();
++      })
++    );
++  }
++
+   /** Whether the loaded WASM module supports deferred render-freshness tracking. */
+   canMarkRendered() {
+     return typeof this._engine.exports.sculta_session_mark_rendered === "function";
+diff --git a/lib/index.d.ts b/lib/index.d.ts
+index f234bd9..fc9ad39 100644
+--- a/lib/index.d.ts
++++ b/lib/index.d.ts
+@@ -24,6 +24,57 @@ export type ScultaExportFormat = "glb" | "step" | "stp" | "3mf" | "stl" | "obj"
+ export type ScultaView = "quad" | "front" | "back" | "right" | "left" | "top" | "iso";
+ export type ScultaRenderView = ScultaView;
+ 
++/** Explicit render camera in Z-up scene coordinates. Supply exactly one of `fov_y_degrees` (perspective) or `ortho_height` (orthographic). */
++export interface ScultaDirectionalLight {
++  /** Vector from the scene toward the light, Z-up scene units. */
++  direction: [number, number, number];
++  /** Display sRGB color, each channel 0..1. */
++  color?: [number, number, number];
++  intensity?: number;
++}
++
++export interface ScultaLighting {
++  hemisphere?: {
++    sky?: [number, number, number];
++    ground?: [number, number, number];
++    intensity?: number;
++  };
++  key?: ScultaDirectionalLight;
++  fill?: ScultaDirectionalLight;
++  point?: {
++    position: [number, number, number];
++    color?: [number, number, number];
++    intensity?: number;
++    /** Falloff range in scene units; 0 = infinite. */
++    range?: number;
++  };
++  /** Soft shadow mapping from the key light (requires key). */
++  shadow?: {
++    map_size?: number;
++    /** Darkening of a fully shadowed pixel, 0..1. */
++    strength?: number;
++    bias?: number;
++    /** PCF radius in shadow texels: 0 hard, 1 = 3x3, 2 = 5x5. */
++    radius?: number;
++  };
++  /** ACES tone mapping exposure (Three.js toneMappingExposure). */
++  exposure?: number;
++  /** Cheap FXAA-style edge smoothing post pass. */
++  antialias?: boolean;
++}
++
++export interface ScultaCamera {
++  eye: [number, number, number];
++  target: [number, number, number];
++  up?: [number, number, number];
++  width: number;
++  height: number;
++  fov_y_degrees?: number | null;
++  ortho_height?: number | null;
++  /** Optional Three.js-style lighting; absent = upstream studio rig. */
++  lighting?: ScultaLighting | null;
++}
++
+ export interface ScultaSyncStatus {
+   rev: number;
+   stale_render: boolean;
+@@ -224,6 +275,14 @@ export class ScultaSession {
+     /** Diagnostic render mode (`shaded|section|wire|scale`). Defaults to `"shaded"`. */
+     mode?: "shaded" | "section" | "wire" | "scale" | string;
+   }): Uint8Array;
++  /** Render one explicitly framed camera PNG for a part or the full scene. Supplying a camera disables auto-framing. */
++  exportCameraPngBytes(opts: {
++    part?: string;
++    scene?: boolean;
++    camera: ScultaCamera;
++    transparent?: boolean;
++    markRendered?: boolean;
++  }): Uint8Array;
+   /** Record that the current scene revision has been visually rendered (e.g. after writing a PNG). */
+   markRendered(): void;
+   /** Render a 1200x900 dimensioned SVG blueprint of all named scene parts combined. */

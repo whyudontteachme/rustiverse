@@ -90,6 +90,46 @@
       "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/antislop/SKILL.md",
       "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/antislop/",
       "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Render dan edit video animasi vertikal dengan Kilat3D by Rustiverse: kamera perspektif native, lighting ala Three.js, pipeline compositing cepat tanpa GPU.",
+      "id": "kilat3d-video-editing",
+      "license": "GPL-3.0",
+      "name": "Kilat3D Video Editing",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/kilat3d_video_editing/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/kilat3d_video_editing/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Render dan edit video motion graphics vertikal dengan KilatFrame by Rustiverse: komposisi HTML/CSS, animasi GSAP seekable, kinetic type, caption karaoke, label dan chart jadi MP4 deterministik.",
+      "id": "kilatframe-video-editing",
+      "license": "Apache-2.0",
+      "name": "KilatFrame Video Editing",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/kilatframe_video_editing/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/kilatframe_video_editing/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Buat animasi komedi vertikal eskalasi absurd: satu aturan sederhana diterapkan konsisten sampai skala kosmik, label akibat, transformasi berulang, narator, dan punchline yang menyentuh penonton. By Rustiverse.",
+      "id": "eskalasi-absurd",
+      "license": "MIT",
+      "name": "Eskalasi Absurd",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/eskalasi_absurd/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/eskalasi_absurd/",
+      "verified": true
+    },
+    {
+      "category": "media",
+      "description": "Buat animasi komedi chibi 3D vertikal style Plester Cerita: satu ruangan hangat, karakter template membulat berplester silang, kamera eye-level bergerak pelan, hard cut dialog rapat, subtitle kapital ter-highlight. By Rustiverse.",
+      "id": "plester-cerita",
+      "license": "MIT",
+      "name": "Plester Cerita",
+      "skill_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/plester_cerita/SKILL.md",
+      "source_url": "https://whyudontteachme.github.io/rustiverse/catalog/skills/plester_cerita/",
+      "verified": true
     }
   ]
 }

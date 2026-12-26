@@ -1,0 +1,5 @@
+name: "kilatframe_video_editing"
+title: "KilatFrame Video Editing"
+description: "Render and edit vertical motion-graphics videos with KilatFrame by Rustiverse: HTML/CSS compositions, seekable GSAP animation, kinetic type, karaoke captions, labels and charts rendered deterministically to MP4. Use when the user asks for a video to be rendered or edited with KilatFrame."
+category: "Work and knowledge"
+include_in_prompt: true

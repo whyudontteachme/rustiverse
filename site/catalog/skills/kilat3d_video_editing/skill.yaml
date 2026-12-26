@@ -1,0 +1,5 @@
+name: "kilat3d_video_editing"
+title: "Kilat3D Video Editing"
+description: "Render and edit vertical animated videos with Kilat3D by Rustiverse, with a native perspective camera, Three.js-style lighting, and a fast compositing pipeline. Use when the user asks for a video to be rendered or edited with Kilat3D."
+category: "Work and knowledge"
+include_in_prompt: true

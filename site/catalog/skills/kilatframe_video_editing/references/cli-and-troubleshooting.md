@@ -46,7 +46,7 @@ npx kilatframe docs <topic>          # reference docs in the terminal, no networ
 ## Measured render behavior
 
 Reference test: 18 seconds, 30 fps, 1080×1920, 540 frames, five scenes
-(kinetic type, escalating label, chart, SVG prop + karaoke captions, end
+(kinetic type, count-up stat, chart, SVG prop + karaoke captions, end
 card), music mixed from an `<audio>` element.
 
 - Total render: about **104 seconds** on a 1.5-CPU VM without a GPU.

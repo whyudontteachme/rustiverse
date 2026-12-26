@@ -9,7 +9,7 @@
 KilatFrame by Rustiverse is the HTML-to-video lane for vertical animated
 video production: one HTML file with CSS and seekable GSAP animation,
 previewed in the browser and rendered deterministically to MP4 — kinetic
-typography, karaoke captions, escalating labels, charts, and overlays with
+typography, karaoke captions, count-up stats, charts, and overlays with
 sharp native text and no build step.
 Official repository: https://github.com/whyudontteachme/kilatframe
 This package is its Muse skill: a purely technical render and editing
@@ -18,7 +18,7 @@ playbook, with no assumptions about content, characters, or visual style.
 ![KilatFrame example frames](examples/example-frames.jpg)
 
 *Real KilatFrame output: key frames from the finished 18-second test
-composition — kinetic type, escalating price label, chart, karaoke
+composition — kinetic type, count-up stat, chart, karaoke
 captions, end card. More in [`examples/`](examples/), including the
 same-timeline comparison against Kilat3D.*
 
@@ -87,8 +87,8 @@ Ask Muse to render or edit a video with KilatFrame, for example:
 
 English prompts:
 
-- "Make a 15-second vertical KilatFrame video: kinetic title, a price
-  label that escalates with a TING! each step, and karaoke captions."
+- "Make a 15-second vertical KilatFrame video: kinetic title, a
+  statistic that counts up with a pop each step, and karaoke captions."
 - "Render this chart as a KilatFrame composition, bars growing one by
   one, 1080×1920."
 - "Port this Kilat3D timeline to KilatFrame and compare the render times
@@ -112,7 +112,7 @@ API names may still carry their upstream spelling.
 KilatFrame by Rustiverse adalah jalur HTML-ke-video untuk produksi video
 animasi vertikal: satu file HTML dengan CSS dan animasi GSAP yang bisa
 di-seek, di-preview di browser dan dirender deterministik jadi MP4 —
-kinetic typography, subtitle karaoke, label yang membesar, grafik, dan
+kinetic typography, subtitle karaoke, statistik count-up, grafik, dan
 overlay dengan teks native yang tajam, tanpa build step.
 Repo resmi: https://github.com/whyudontteachme/kilatframe
 Paket ini adalah skill Muse-nya: panduan teknis render dan editing
@@ -121,7 +121,7 @@ murni, tanpa asumsi soal konten, karakter, atau style visual.
 ![Frame contoh KilatFrame](examples/example-frames.jpg)
 
 *Hasil nyata KilatFrame: frame kunci dari komposisi uji 18 detik —
-kinetic type, label harga membesar, grafik, subtitle karaoke, kartu
+kinetic type, statistik count-up, grafik, subtitle karaoke, kartu
 penutup. Selengkapnya di [`examples/`](examples/), termasuk perbandingan
 timeline yang sama lawan Kilat3D.*
 
@@ -189,8 +189,8 @@ Minta Muse merender atau mengedit video dengan KilatFrame, misalnya:
 
 Contoh prompt Bahasa Indonesia:
 
-- "Bikin video vertikal KilatFrame 15 detik: judul kinetic, label harga
-  yang membesar dengan TING! tiap tahap, dan subtitle karaoke."
+- "Bikin video vertikal KilatFrame 15 detik: judul kinetic, statistik
+  yang count-up dengan pop tiap tahap, dan subtitle karaoke."
 - "Render grafik ini sebagai komposisi KilatFrame, batangnya tumbuh satu
   per satu, 1080×1920."
 - "Porting timeline Kilat3D ini ke KilatFrame dan bandingkan waktu

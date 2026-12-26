@@ -4,7 +4,7 @@ Real output rendered with KilatFrame by Rustiverse — not a mockup.
 
 - `example-frames.jpg` — key frames from the finished 18-second test
   composition (1080×1920, 30 fps): kinetic type "HTML JADI VIDEO", an
-  escalating red price label (Rp500 → Rp500 JUTA) with a TING! flash,
+  a count-up statistic popping through its values,
   an animated bar chart, an SVG rocket with word-by-word karaoke
   captions, and the end card. One HTML file, one paused GSAP timeline,
   music mixed from an `<audio>` element.
@@ -22,8 +22,8 @@ for 3D story scenes.
 
 Hasil nyata yang dirender dengan KilatFrame by Rustiverse — bukan mockup.
 `example-frames.jpg` berisi frame kunci komposisi uji 18 detik
-(1080×1920, 30 fps): kinetic type "HTML JADI VIDEO", label harga merah
-membesar (Rp500 → Rp500 JUTA) dengan kilatan TING!, grafik batang
+(1080×1920, 30 fps): kinetic type "HTML JADI VIDEO", statistik
+count-up yang pop tiap tahap, grafik batang
 animasi, roket SVG dengan subtitle karaoke kata per kata, dan kartu
 penutup — satu file HTML, satu timeline GSAP paused, musik dari elemen
 `<audio>`. `kilatframe-vs-kilat3d.jpg` membandingkan timeline yang sama

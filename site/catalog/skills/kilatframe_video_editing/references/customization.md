@@ -45,7 +45,7 @@ customizing it.
 |---|---|---|
 | Kinetic type, titles, end cards | KilatFrame | Native HTML text, sharp at any size, one file to edit |
 | Karaoke captions, subtitles | KilatFrame | Word spans + timeline calls; no compositing pass |
-| Price labels, charts, infographics | KilatFrame | Divs and SVG animated seekably; catalog blocks exist |
+| Stat callouts, charts, infographics | KilatFrame | Divs and SVG animated seekably; catalog blocks exist |
 | Explainers, overlays, product motion | KilatFrame | Flat design is the native medium |
 | 3D characters and story scenes | Kilat3D | Volume, shading, camera parallax; faster 3D frames |
 | Camera moves through a 3D room | Kilat3D | Native perspective camera with choreography |

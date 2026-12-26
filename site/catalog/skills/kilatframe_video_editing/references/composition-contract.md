@@ -38,8 +38,8 @@ function of time.
   <div class="big"><span class="word" id="w1">HTML</span> ...</div>
 </section>
 <section id="s2" class="clip" data-start="3.2" data-duration="4.3" data-track-index="0">
-  <div class="ting" id="ting">TING!</div>
-  <div id="tag">Rp500</div>
+  <div class="stat-label">TOTAL PENONTON</div>
+  <div id="stat">1.250</div>
 </section>
 <audio id="music" data-start="0" data-duration="18" data-track-index="1"
        data-volume="0.7" src="assets/music.wav"></audio>
@@ -67,7 +67,7 @@ Rules that break renders when ignored:
 - Position every tween at an absolute second (the third argument), so the
   timeline reads as the storyboard.
 - `tl.call(fn, null, t)` fires at an exact second when seeked through —
-  use it for text swaps (price labels) and caption word highlighting.
+  use it for text swaps (count-up statistics) and caption word highlighting.
   Keep the callback idempotent and cheap; it runs during capture.
 - End with `tl.seek(0)` so the first frame is the composed opening, never
   an empty stage.
@@ -111,8 +111,8 @@ The reference test is an 18-second, five-scene vertical composition:
 
 1. **Kinetic type** — word spans staggered with `back.out`/`elastic.out`,
    then a slow scene `scale` drift.
-2. **Escalating label** — `tl.call` swaps the price text at 3.5 / 4.45 /
-   5.4 / 6.35 s, each with a `fromTo` pop and a "TING!" flash.
+2. **Count-up stat** — `tl.call` swaps the statistic text at 3.5 / 4.45 /
+   5.4 / 6.35 s (e.g. 1.250 → 48.900), each swap with a `fromTo` scale pop.
 3. **Chart** — bars grow via `scaleY` from `transformOrigin:"bottom"`,
    labels stagger in.
 4. **SVG prop + karaoke captions** — rocket rises and sways

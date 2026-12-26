@@ -32,7 +32,7 @@
 ## When to use KilatFrame, when Kilat3D
 
 - Use **KilatFrame** for motion graphics: kinetic typography, karaoke
-  captions, price labels, charts, overlays, explainers, and any video whose
+  captions, stat callouts, charts, overlays, explainers, and any video whose
   strength is sharp native text and flat design. One HTML file is easy for
   an agent to write, edit, and re-time.
 
@@ -91,10 +91,10 @@ Full contract details and a worked scene pattern are in
   them in with `back.out` / `elastic.out` eases at absolute timeline
   positions; a slow `scale` drift on the scene keeps the frame alive.
 
-- **Escalating label**: one element whose text is swapped by `tl.call(...)`
-  at exact seconds (e.g. a price tag Rp500 → Rp500 JUTA), each swap paired
-  with a `fromTo` scale/rotation pop and an onomatopoeia flash ("TING!").
-  The trigger, the label, and the sound land on the same frame.
+- **Count-up stat**: one element whose text is swapped by `tl.call(...)`
+  at exact seconds (e.g. a statistic counting up 1.250 → 48.900), each
+  swap paired with a `fromTo` scale pop so the new number lands with
+  emphasis on the same frame as its beat.
 
 - **Charts**: bars as divs animated with `scaleY` from
   `transformOrigin: "bottom"`, labels staggered in after the bars.

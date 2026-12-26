@@ -49,7 +49,7 @@
 - [ ] Key frames extracted from the final MP4 and inspected: opening,
       scene changes, biggest label, captions, ending.
 - [ ] Captions readable at phone size; no empty frames; audio synced
-      (trigger word, label, and sound on the same frame).
+      (caption word, stat pop, and beat on the same frame).
 - [ ] Composition source + assets + re-render instructions saved in the
       project folder.
 - [ ] Limitations stated honestly (flat design, capture cost, easing
